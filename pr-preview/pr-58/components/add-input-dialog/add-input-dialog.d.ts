@@ -2,6 +2,7 @@ import { LitElement } from 'lit';
 import { OscdDialog } from '@omicronenergy/oscd-ui/dialog/OscdDialog.js';
 import { OscdFilledButton } from '@omicronenergy/oscd-ui/button/OscdFilledButton.js';
 import { OscdOutlinedButton } from '@omicronenergy/oscd-ui/button/OscdOutlinedButton.js';
+import { OscdTextButton } from '@omicronenergy/oscd-ui/button/OscdTextButton.js';
 import { OscdOutlinedTextField } from '@omicronenergy/oscd-ui/textfield/OscdOutlinedTextField.js';
 import { OscdIcon } from '@omicronenergy/oscd-ui/icon/OscdIcon.js';
 import { OscdOutlinedSelect } from '@omicronenergy/oscd-ui/select/OscdOutlinedSelect.js';
@@ -22,6 +23,7 @@ export declare class AddInputDialog extends AddInputDialog_base {
         'oscd-dialog': typeof OscdDialog;
         'oscd-filled-button': typeof OscdFilledButton;
         'oscd-outlined-button': typeof OscdOutlinedButton;
+        'oscd-text-button': typeof OscdTextButton;
         'oscd-outlined-text-field': typeof OscdOutlinedTextField;
         'oscd-icon': typeof OscdIcon;
         'oscd-outlined-select': typeof OscdOutlinedSelect;
@@ -30,7 +32,6 @@ export declare class AddInputDialog extends AddInputDialog_base {
     private readonly dialog;
     private readonly resourceNameField;
     private readonly descriptionField;
-    private readonly sourceClassField;
     private readonly dataObjectField;
     private readonly dataAttributeField;
     private readonly inputNameField;
@@ -38,7 +39,7 @@ export declare class AddInputDialog extends AddInputDialog_base {
     editCount: number;
     private resourceName;
     private description;
-    private sourceChoice;
+    private readonly sourceChoice;
     private dataObject;
     private dataAttribute;
     private inputName;
@@ -54,7 +55,6 @@ export declare class AddInputDialog extends AddInputDialog_base {
     private refreshValidation;
     private get validationErrors();
     private get saveDisabled();
-    private handleSourceClassChange;
     private chooseDataObject;
     private handleSave;
     render(): import("lit-html").TemplateResult<1>;

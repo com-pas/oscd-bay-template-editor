@@ -5,5 +5,6 @@ interface BuildInputEditsParams extends Omit<SaveInputDetail, 'context'> {
     sinkLNode: Element;
 }
 export declare function getBayProcessResources(bay: Element): Element[];
+export declare function buildSelector(sourceClass: string): string;
 export declare function buildInputEdits({ doc, sinkLNode, resourceName, description, sourceClass, dataObject, dataAttribute, inputName, }: BuildInputEditsParams): EditV2[];
 export {};
