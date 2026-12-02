@@ -3,7 +3,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { property, state, query } from 'lit/decorators.js';
 import { ScopedElementsMixin } from '@open-wc/scoped-elements/lit-element.js';
-import { getReference, identity, importLNodeType } from '@openscd/scl-lib';
+import { getReference, identity } from '@openscd/scl-lib';
 import { newEditEventV2 } from '@openscd/oscd-api/utils.js';
 import { createElement } from '@compas-oscd/xml';
 import { OscdFilledIconButton } from '@omicronenergy/oscd-ui/iconbutton/OscdFilledIconButton.js';
@@ -34,7 +34,6 @@ import {
   clearBusbarHighlights,
   eTr6100Ns,
   createLNodeFromType,
-  uniqueLNodeTypes,
   eTr6100PrivType,
   type FunctionData,
 } from './util.js';
@@ -46,7 +45,7 @@ import {
 import { FunctionLinkDialog } from './components/function-link-dialog/function-link-dialog.js';
 import { buildFunctionLinkEdits } from './components/function-link-dialog/link-edits.js';
 import {
-  buildUpdateFunctionEdits,
+  buildFunctionUpdateEdits,
   createSubFunctionElement,
   type UpdateFunctionData,
 } from './components/functions-layer/function-edits.js';
@@ -577,11 +576,6 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
         { title: 'Add Function' }
       )
     );
-    this.importLNodeTypes([
-      ...lnodes,
-      ...subFunctions.flatMap(sf => sf.lnodes),
-    ]);
-
     this.reset();
     this.showFunctions = true;
   }
@@ -589,21 +583,11 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
   updateFunction(update: UpdateFunctionData) {
     if (!this.doc) return;
 
-    const { edits, newLNodeTypes } = buildUpdateFunctionEdits(this.doc, update);
+    const edits = buildFunctionUpdateEdits(this.doc, update);
     if (edits.length)
       this.dispatchEvent(newEditEventV2(edits, { title: 'Update Function' }));
-    this.importLNodeTypes(newLNodeTypes);
-
     this.reset();
     this.showFunctions = true;
-  }
-
-  private importLNodeTypes(lNodeTypes: Element[]) {
-    uniqueLNodeTypes(lNodeTypes).forEach(lNodeType => {
-      importLNodeType(lNodeType, this.doc!).forEach(edit =>
-        this.dispatchEvent(newEditEventV2(edit, { squash: true }))
-      );
-    });
   }
 
   private renderTransformerButtons() {
