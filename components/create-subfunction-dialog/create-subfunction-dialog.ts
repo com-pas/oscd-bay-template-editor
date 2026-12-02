@@ -47,7 +47,7 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
   }
 
   @property({ attribute: false })
-  library: Document | Element | null = null;
+  doc: XMLDocument | null = null;
 
   @property({ type: Array })
   siblingSubFunctions: SubFunctionData[] = [];
@@ -398,7 +398,7 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
           ${this.pickerOpen
             ? html`
                 <lnode-picker
-                  .library=${this.library}
+                  .doc=${this.doc}
                   .existingIds=${this.lnodes
                     .map(lNodeType => lNodeTypeId(lNodeType))
                     .filter(id => id)}
