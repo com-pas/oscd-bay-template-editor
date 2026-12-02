@@ -85,14 +85,6 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
   @property({ type: Number })
   gridSize: number = 24;
 
-  @property({ attribute: false })
-  compasApi?: {
-    lNodeLibrary: {
-      loadLNodeLibrary: () => Promise<Document | null>;
-      lNodeLibrary: () => Document | null;
-    };
-  };
-
   @query('sld-editor') sldEditor?: SldEditor;
 
   @query('.editor-container') editorContainer?: HTMLElement;
@@ -163,11 +155,6 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
   private selectingLinkSource = false;
 
   @state()
-  private lnodeLibrary: Document | null = null;
-
-  private lnodeLibraryLoading = false;
-
-  @state()
   private pendingLinkContext: LNodeSelectionContext | null = null;
 
   private readonly onResize = () => this.calculateSldBounds();
@@ -198,37 +185,8 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
     return true;
   }
 
-  private loadLNodeLibrary() {
-    const libraryApi = this.compasApi?.lNodeLibrary;
-    if (!libraryApi) return;
-
-    const cachedLibrary = libraryApi.lNodeLibrary?.() ?? null;
-    if (cachedLibrary) {
-      this.lnodeLibrary = cachedLibrary;
-      return;
-    }
-
-    if (!libraryApi.loadLNodeLibrary || this.lnodeLibraryLoading) return;
-    this.lnodeLibraryLoading = true;
-
-    libraryApi
-      .loadLNodeLibrary()
-      .then(library => {
-        if (library) this.lnodeLibrary = library;
-      })
-      .catch(error => {
-        // eslint-disable-next-line no-console
-        console.error('Failed to load LNode library:', error);
-      })
-      .finally(() => {
-        this.lnodeLibraryLoading = false;
-      });
-  }
-
   connectedCallback() {
     super.connectedCallback();
-
-    this.loadLNodeLibrary();
 
     window.addEventListener('keydown', this.handleKeydown);
     window.addEventListener('resize', this.onResize);
@@ -427,14 +385,6 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
   };
 
   updated(changedProperties: Map<PropertyKey, unknown>) {
-    if (changedProperties.has('compasApi')) {
-      this.loadLNodeLibrary();
-    }
-
-    if (changedProperties.has('doc') && this.doc && !this.lnodeLibrary) {
-      this.loadLNodeLibrary();
-    }
-
     if (
       changedProperties.has('doc') ||
       changedProperties.has('gridSize') ||
@@ -1058,7 +1008,7 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
               : nothing}
           </div>
           <create-function-dialog
-            .lnodeLibrary=${this.lnodeLibrary}
+            .doc=${this.doc}
             @cancel=${this.handleCancelAddFunction}
             @save=${this.handleFunctionDialogSave}
           ></create-function-dialog>
