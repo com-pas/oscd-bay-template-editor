@@ -1530,7 +1530,7 @@ describe('Bay Template Editor Plugin', () => {
   });
 
   describe('function link flow', () => {
-    it('collects Function and EqFunction source candidates in same bay from selected sink LNode', async () => {
+    it('collects source candidates across Bays and VoltageLevels but not Substations', async () => {
       const doc = new DOMParser().parseFromString(
         docForFunctionLinkFlow,
         'application/xml'
@@ -1548,12 +1548,12 @@ describe('Bay Template Editor Plugin', () => {
       });
 
       expect((element as any).selectingLinkSource).to.be.true;
-      expect((element as any).linkSourceCandidates.length).to.equal(3);
+      expect((element as any).linkSourceCandidates.length).to.equal(5);
       expect(
         (element as any).linkSourceCandidates.map((fn: Element) =>
           fn.getAttribute('name')
         )
-      ).to.deep.equal(['F1', 'F2', 'EF1']);
+      ).to.deep.equal(['F1', 'F2', 'EF1', 'F3', 'EF2']);
     });
 
     it('includes EqFunction nested under ConductingEquipment in source candidates', async () => {
