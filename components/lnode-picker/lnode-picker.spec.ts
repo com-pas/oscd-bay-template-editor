@@ -10,15 +10,12 @@ if (!customElements.get('lnode-picker')) {
 
 describe('LNodePicker', () => {
   let element: LNodePicker;
-  let library: Document;
+  let doc: XMLDocument;
 
   beforeEach(async () => {
-    library = new DOMParser().parseFromString(
-      lnodeTypeLibrary,
-      'application/xml'
-    );
+    doc = new DOMParser().parseFromString(lnodeTypeLibrary, 'application/xml');
     element = await fixture(
-      html`<lnode-picker .library=${library} .existingIds=${[]}></lnode-picker>`
+      html`<lnode-picker .doc=${doc} .existingIds=${[]}></lnode-picker>`
     );
     await element.updateComplete;
   });
@@ -81,5 +78,18 @@ describe('LNodePicker', () => {
     const listItems = element.shadowRoot?.querySelectorAll('oscd-list-item');
     expect(listItems?.[0].hasAttribute('disabled')).to.be.true;
     expect(listItems?.[1].hasAttribute('disabled')).to.be.false;
+  });
+
+  it('shows no types when the opened document has no DataTypeTemplates', async () => {
+    element.doc = new DOMParser().parseFromString(
+      '<SCL><LNodeType id="outside" lnClass="XCBR" /></SCL>',
+      'application/xml'
+    );
+    await element.updateComplete;
+
+    expect(element.shadowRoot?.textContent).to.include(
+      'No LNode types match your search'
+    );
+    expect(element.shadowRoot?.textContent).not.to.include('XCBR');
   });
 });
