@@ -1,7 +1,7 @@
 import { expect } from '@open-wc/testing';
 import type { EditV2 } from '@openscd/oscd-api';
 import {
-  buildUpdateFunctionEdits,
+  buildFunctionUpdateEdits,
   getInsertReference,
 } from './function-edits.js';
 import { eTr6100Ns } from '../../util.js';
@@ -44,7 +44,7 @@ function attributeEditTargets(edits: EditV2[]): Element[] {
     .map(edit => (edit as { element: Element }).element);
 }
 
-describe('buildUpdateFunctionEdits', () => {
+describe('buildFunctionUpdateEdits', () => {
   let doc: XMLDocument;
   let source: Element;
   let tctr1: Element;
@@ -64,7 +64,7 @@ describe('buildUpdateFunctionEdits', () => {
   });
 
   it('removes the whole Private when every SourceRef in it loses its source', () => {
-    const { edits } = buildUpdateFunctionEdits(doc, {
+    const edits = buildFunctionUpdateEdits(doc, {
       name: 'Source',
       description: null,
       type: null,
@@ -82,7 +82,7 @@ describe('buildUpdateFunctionEdits', () => {
 
   it('does not rewrite SourceRefs that are removed in the same update', () => {
     const [refToTctr1, refToTctr2] = sourceRefs;
-    const { edits } = buildUpdateFunctionEdits(doc, {
+    const edits = buildFunctionUpdateEdits(doc, {
       name: 'Renamed',
       description: null,
       type: null,
@@ -142,7 +142,7 @@ describe('buildUpdateFunctionEdits', () => {
     const lNodeType = eqDoc.querySelector('LNodeType')!;
     const sourceRef = eqDoc.getElementsByTagNameNS(eTr6100Ns, 'SourceRef')[0];
 
-    const { edits, newLNodeTypes } = buildUpdateFunctionEdits(eqDoc, {
+    const edits = buildFunctionUpdateEdits(eqDoc, {
       name: 'EF2',
       description: null,
       type: null,
@@ -173,7 +173,9 @@ describe('buildUpdateFunctionEdits', () => {
     ) as { node: Element };
     expect(inserted.node.tagName).to.equal('EqSubFunction');
     expect(inserted.node.getAttribute('name')).to.equal('ESF3');
-    expect(newLNodeTypes).to.deep.equal([lNodeType]);
+    expect(
+      inserted.node.querySelector('LNode')?.getAttribute('lnType')
+    ).to.equal('CSWI_T');
     const sourceEdit = edits.find(
       edit => (edit as { element?: Element }).element === sourceRef
     ) as { attributes: Record<string, string> };
@@ -192,7 +194,7 @@ describe('buildUpdateFunctionEdits', () => {
     const functionElement = subDoc.querySelector('Function[name="F1"]')!;
     const sourceRef = subDoc.getElementsByTagNameNS(eTr6100Ns, 'SourceRef')[0];
 
-    const { edits } = buildUpdateFunctionEdits(subDoc, {
+    const edits = buildFunctionUpdateEdits(subDoc, {
       name: 'F2',
       description: null,
       type: null,
@@ -228,7 +230,7 @@ describe('buildUpdateFunctionEdits', () => {
         'SourceRef'
       )[0];
 
-      const { edits } = buildUpdateFunctionEdits(nestedDoc, {
+      const edits = buildFunctionUpdateEdits(nestedDoc, {
         name: 'F2',
         description: null,
         type: null,
@@ -264,7 +266,7 @@ describe('buildUpdateFunctionEdits', () => {
         'Function[name="Sink"] Private'
       )!;
 
-      const { edits } = buildUpdateFunctionEdits(nestedDoc, {
+      const edits = buildFunctionUpdateEdits(nestedDoc, {
         name: 'F1',
         description: null,
         type: null,

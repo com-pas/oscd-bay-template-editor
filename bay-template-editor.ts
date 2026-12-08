@@ -3,7 +3,7 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { property, state, query } from 'lit/decorators.js';
 import { ScopedElementsMixin } from '@open-wc/scoped-elements/lit-element.js';
-import { getReference, identity, importLNodeType } from '@openscd/scl-lib';
+import { getReference, identity } from '@openscd/scl-lib';
 import { newEditEventV2 } from '@openscd/oscd-api/utils.js';
 import { createElement } from '@compas-oscd/xml';
 import { OscdFilledIconButton } from '@omicronenergy/oscd-ui/iconbutton/OscdFilledIconButton.js';
@@ -34,7 +34,6 @@ import {
   clearBusbarHighlights,
   eTr6100Ns,
   createLNodeFromType,
-  uniqueLNodeTypes,
   eTr6100PrivType,
   type FunctionData,
 } from './util.js';
@@ -46,7 +45,7 @@ import {
 import { FunctionLinkDialog } from './components/function-link-dialog/function-link-dialog.js';
 import { buildFunctionLinkEdits } from './components/function-link-dialog/link-edits.js';
 import {
-  buildUpdateFunctionEdits,
+  buildFunctionUpdateEdits,
   createSubFunctionElement,
   type UpdateFunctionData,
 } from './components/functions-layer/function-edits.js';
@@ -84,14 +83,6 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
 
   @property({ type: Number })
   gridSize: number = 24;
-
-  @property({ attribute: false })
-  compasApi?: {
-    lNodeLibrary: {
-      loadLNodeLibrary: () => Promise<Document | null>;
-      lNodeLibrary: () => Document | null;
-    };
-  };
 
   @query('sld-editor') sldEditor?: SldEditor;
 
@@ -163,11 +154,6 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
   private selectingLinkSource = false;
 
   @state()
-  private lnodeLibrary: Document | null = null;
-
-  private lnodeLibraryLoading = false;
-
-  @state()
   private pendingLinkContext: LNodeSelectionContext | null = null;
 
   private readonly onResize = () => this.calculateSldBounds();
@@ -198,37 +184,8 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
     return true;
   }
 
-  private loadLNodeLibrary() {
-    const libraryApi = this.compasApi?.lNodeLibrary;
-    if (!libraryApi) return;
-
-    const cachedLibrary = libraryApi.lNodeLibrary?.() ?? null;
-    if (cachedLibrary) {
-      this.lnodeLibrary = cachedLibrary;
-      return;
-    }
-
-    if (!libraryApi.loadLNodeLibrary || this.lnodeLibraryLoading) return;
-    this.lnodeLibraryLoading = true;
-
-    libraryApi
-      .loadLNodeLibrary()
-      .then(library => {
-        if (library) this.lnodeLibrary = library;
-      })
-      .catch(error => {
-        // eslint-disable-next-line no-console
-        console.error('Failed to load LNode library:', error);
-      })
-      .finally(() => {
-        this.lnodeLibraryLoading = false;
-      });
-  }
-
   connectedCallback() {
     super.connectedCallback();
-
-    this.loadLNodeLibrary();
 
     window.addEventListener('keydown', this.handleKeydown);
     window.addEventListener('resize', this.onResize);
@@ -427,14 +384,6 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
   };
 
   updated(changedProperties: Map<PropertyKey, unknown>) {
-    if (changedProperties.has('compasApi')) {
-      this.loadLNodeLibrary();
-    }
-
-    if (changedProperties.has('doc') && this.doc && !this.lnodeLibrary) {
-      this.loadLNodeLibrary();
-    }
-
     if (
       changedProperties.has('doc') ||
       changedProperties.has('gridSize') ||
@@ -627,11 +576,6 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
         { title: 'Add Function' }
       )
     );
-    this.importLNodeTypes([
-      ...lnodes,
-      ...subFunctions.flatMap(sf => sf.lnodes),
-    ]);
-
     this.reset();
     this.showFunctions = true;
   }
@@ -639,21 +583,11 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
   updateFunction(update: UpdateFunctionData) {
     if (!this.doc) return;
 
-    const { edits, newLNodeTypes } = buildUpdateFunctionEdits(this.doc, update);
+    const edits = buildFunctionUpdateEdits(this.doc, update);
     if (edits.length)
       this.dispatchEvent(newEditEventV2(edits, { title: 'Update Function' }));
-    this.importLNodeTypes(newLNodeTypes);
-
     this.reset();
     this.showFunctions = true;
-  }
-
-  private importLNodeTypes(lNodeTypes: Element[]) {
-    uniqueLNodeTypes(lNodeTypes).forEach(lNodeType => {
-      importLNodeType(lNodeType, this.doc!).forEach(edit =>
-        this.dispatchEvent(newEditEventV2(edit, { squash: true }))
-      );
-    });
   }
 
   private renderTransformerButtons() {
@@ -1058,7 +992,7 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
               : nothing}
           </div>
           <create-function-dialog
-            .lnodeLibrary=${this.lnodeLibrary}
+            .doc=${this.doc}
             @cancel=${this.handleCancelAddFunction}
             @save=${this.handleFunctionDialogSave}
           ></create-function-dialog>

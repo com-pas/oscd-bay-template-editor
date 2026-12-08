@@ -17,7 +17,7 @@ interface LNodeTypeEntry {
 /**
  * Inline LNode type picker.
  *
- * Parses all `LNodeType` elements from the provided SCL `library` document,
+ * Parses `LNodeType` elements from the opened SCL document,
  * presents them as a searchable multi-select list, and emits
  * `lnode-picker-confirm` with the selected `LNodeType` elements when the user
  * confirms.
@@ -37,7 +37,7 @@ export class LNodePicker extends ScopedElementsMixin(LitElement) {
   }
 
   @property({ attribute: false })
-  library: Document | Element | null = null;
+  doc: XMLDocument | null = null;
 
   @property({ type: Array })
   existingIds: string[] = [];
@@ -53,9 +53,9 @@ export class LNodePicker extends ScopedElementsMixin(LitElement) {
   }
 
   private get lNodeTypes(): Element[] {
-    if (!this.library) return [];
+    if (!this.doc) return [];
     return Array.from(
-      this.library.querySelectorAll(':root > DataTypeTemplates > LNodeType')
+      this.doc.querySelectorAll(':root > DataTypeTemplates > LNodeType')
     );
   }
 
