@@ -8,7 +8,7 @@ declare const LNodePicker_base: typeof LitElement & import("@open-wc/dedupe-mixi
 /**
  * Inline LNode type picker.
  *
- * Parses all `LNodeType` elements from the provided SCL `library` document,
+ * Parses `LNodeType` elements from the opened SCL document,
  * presents them as a searchable multi-select list, and emits
  * `lnode-picker-confirm` with the selected `LNodeType` elements when the user
  * confirms.
@@ -24,7 +24,7 @@ export declare class LNodePicker extends LNodePicker_base {
         'oscd-list': typeof OscdList;
         'oscd-list-item': typeof OscdListItem;
     };
-    library: Document | Element | null;
+    doc: XMLDocument | null;
     existingIds: string[];
     private query;
     private selectedIds;

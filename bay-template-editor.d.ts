@@ -24,12 +24,6 @@ export default class BayTemplatePlugin extends BayTemplatePlugin_base {
     doc?: XMLDocument;
     editCount: number;
     gridSize: number;
-    compasApi?: {
-        lNodeLibrary: {
-            loadLNodeLibrary: () => Promise<Document | null>;
-            lNodeLibrary: () => Document | null;
-        };
-    };
     sldEditor?: SldEditor;
     editorContainer?: HTMLElement;
     labelToggle?: OscdOutlinedIconButton;
@@ -61,14 +55,11 @@ export default class BayTemplatePlugin extends BayTemplatePlugin_base {
     private sldBounds;
     private linkSourceCandidates;
     private selectingLinkSource;
-    private lnodeLibrary;
-    private lnodeLibraryLoading;
     private pendingLinkContext;
     private readonly onResize;
     private readonly eqFunctionHostTags;
     private resolveFunctionTags;
     get showLabels(): boolean;
-    private loadLNodeLibrary;
     connectedCallback(): void;
     disconnectedCallback(): void;
     private handleKeydown;
@@ -97,7 +88,6 @@ export default class BayTemplatePlugin extends BayTemplatePlugin_base {
     private handleFunctionDialogSave;
     createFunction({ name, description, type, subFunctions, lnodes, }: FunctionData): void;
     updateFunction(update: UpdateFunctionData): void;
-    private importLNodeTypes;
     private renderTransformerButtons;
     private renderSubstationHighlight;
     private renderFunctionButtons;

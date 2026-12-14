@@ -37,7 +37,7 @@ export declare class CreateFunctionDialog extends CreateFunctionDialog_base {
     functionElement: Element | null;
     selectedElementName: string;
     selectedElementType: string;
-    lnodeLibrary: Document | Element | null;
+    doc: XMLDocument | null;
     dialog: OscdDialog;
     nameField: OscdFilledTextField;
     descriptionField: OscdSclTextField;

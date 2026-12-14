@@ -30,7 +30,7 @@ export declare class CreateSubfunctionDialog extends CreateSubfunctionDialog_bas
         'lnode-picker': typeof LNodePicker;
         'confirm-dialog': typeof ConfirmDialog;
     };
-    library: Document | Element | null;
+    doc: XMLDocument | null;
     siblingSubFunctions: SubFunctionData[];
     isEqFunction: boolean;
     editingSubFunction: SubFunctionData | null;
