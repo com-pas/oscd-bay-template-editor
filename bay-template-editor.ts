@@ -307,12 +307,12 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
   };
 
   private handleCreateFunctionLink = (context: LNodeSelectionContext) => {
-    const bay = context.functionElement.closest('Bay');
-    if (!bay) return;
+    const substation = context.functionElement.closest('Substation');
+    if (!substation) return;
 
     this.pendingLinkContext = context;
     this.linkSourceCandidates = Array.from(
-      bay.querySelectorAll('Function, EqFunction')
+      substation.querySelectorAll('Function, EqFunction')
     );
     this.selectingLinkSource = true;
     this.showFunctions = true;

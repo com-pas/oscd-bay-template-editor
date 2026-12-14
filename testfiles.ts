@@ -267,9 +267,20 @@ export const docForFunctionLinkFlow = `<?xml version="1.0" encoding="UTF-8"?>
             <VoltageLevel name="V1">
               <Bay name="B1">
                 <Function name="F1"><LNode lnClass="LLN0" /></Function>
+              </Bay>
+              <Bay name="B2">
                 <Function name="F2" />
                 <EqFunction name="EF1" />
               </Bay>
+            </VoltageLevel>
+            <VoltageLevel name="V2">
+              <Function name="F3" />
+              <EqFunction name="EF2" />
+            </VoltageLevel>
+          </Substation>
+          <Substation name="S2">
+            <VoltageLevel name="V1">
+              <Bay name="B1"><Function name="F4" /></Bay>
             </VoltageLevel>
           </Substation>
         </SCL>`;
