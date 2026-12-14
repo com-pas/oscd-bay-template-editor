@@ -71,7 +71,7 @@ export class CreateFunctionDialog extends ScopedElementsMixin(LitElement) {
   selectedElementType = '';
 
   @property({ attribute: false })
-  lnodeLibrary: Document | Element | null = null;
+  doc: XMLDocument | null = null;
 
   @query('oscd-dialog')
   dialog!: OscdDialog;
@@ -475,7 +475,7 @@ export class CreateFunctionDialog extends ScopedElementsMixin(LitElement) {
           <h4>LNodes</h4>
         </div>
         <lnode-picker
-          .library=${this.lnodeLibrary}
+          .doc=${this.doc}
           .existingIds=${this.selectedLNodeTypeIds}
           @lnode-picker-confirm=${this.handleLNodePickerConfirm}
           @lnode-picker-cancel=${this.handleLNodePickerCancel}
@@ -591,7 +591,7 @@ export class CreateFunctionDialog extends ScopedElementsMixin(LitElement) {
       </oscd-dialog>
 
       <create-subfunction-dialog
-        .library=${this.lnodeLibrary}
+        .doc=${this.doc}
         .isEqFunction=${this.isEqFunction}
         @save-subfunction=${this.handleSaveSubFunction}
       ></create-subfunction-dialog>

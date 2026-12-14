@@ -17,7 +17,6 @@ import {
   highlightBusbars,
   clearBusbarHighlights,
   createLNodeFromType,
-  uniqueLNodeTypes,
   isFunctionEmpty,
 } from './util.js';
 
@@ -520,25 +519,6 @@ describe('utils', () => {
         expect(newLNode.getAttribute('ldInst')).to.equal(null);
         expect(newLNode.getAttribute('prefix')).to.equal(null);
         expect(newLNode.getAttribute('lnInst')).to.equal(null);
-      });
-    });
-
-    describe('uniqueLNodeTypes', () => {
-      function createLNodeType(id: string, lnClass: string): Element {
-        const lNodeType = doc.createElement('LNodeType');
-        lNodeType.setAttribute('id', id);
-        lNodeType.setAttribute('lnClass', lnClass);
-        return lNodeType;
-      }
-      it('returns unique LNode types', () => {
-        const lNodeTypes = [
-          createLNodeType('1', 'TVTR'),
-          createLNodeType('2', 'TVTR'),
-          createLNodeType('1', 'TVTR'),
-        ];
-        const uniqueTypes = uniqueLNodeTypes(lNodeTypes);
-        const ids = uniqueTypes.map(type => type.getAttribute('id'));
-        expect(ids).to.have.lengthOf(2);
       });
     });
   });

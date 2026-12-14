@@ -17,11 +17,6 @@ export interface UpdateFunctionData extends FunctionData {
   functionElement: Element;
 }
 
-export interface UpdateFunctionEdits {
-  edits: EditV2[];
-  newLNodeTypes: Element[];
-}
-
 interface Removals {
   elements: Element[];
   sourceRefEdits: EditV2[];
@@ -181,15 +176,18 @@ function buildSourceRefRenameEdits(
   return edits;
 }
 
-export function buildUpdateFunctionEdits(
+export function buildFunctionUpdateEdits(
   doc: XMLDocument,
   update: UpdateFunctionData
-): UpdateFunctionEdits {
+): EditV2[] {
   const { lnodes, subFunctions, functionElement } = update;
   const subFunctionTag = subFunctionTagOf(functionElement);
   const removals = collectRemovals(update);
 
-  const insertNewLNodes = (parent: Element, entries: Element[]): EditV2[] =>
+  const buildInsertLNodeEdits = (
+    parent: Element,
+    entries: Element[]
+  ): EditV2[] =>
     entries.filter(isLNodeType).map(lNodeType => ({
       parent,
       node: createLNodeFromType(doc, lNodeType),
@@ -200,7 +198,7 @@ export function buildUpdateFunctionEdits(
     sf.element
       ? [
           ...buildChangedAttributeEdits(sf.element, sclAttributes(sf)),
-          ...insertNewLNodes(sf.element, sf.lnodes),
+          ...buildInsertLNodeEdits(sf.element, sf.lnodes),
         ]
       : [
           {
@@ -224,15 +222,10 @@ export function buildUpdateFunctionEdits(
     ...buildChangedAttributeEdits(functionElement, sclAttributes(update)),
     ...removals.sourceRefEdits,
     ...removals.elements.map(node => ({ node })),
-    ...insertNewLNodes(functionElement, lnodes),
+    ...buildInsertLNodeEdits(functionElement, lnodes),
     ...subFunctionEdits,
     ...buildSourceRefRenameEdits(doc, collectPathRenames(update), removedNodes),
   ];
 
-  const newLNodeTypes = [
-    ...lnodes,
-    ...subFunctions.flatMap(sf => sf.lnodes),
-  ].filter(isLNodeType);
-
-  return { edits, newLNodeTypes };
+  return edits;
 }

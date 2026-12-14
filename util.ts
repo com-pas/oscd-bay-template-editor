@@ -134,16 +134,6 @@ export function createLNodeFromType(
   });
 }
 
-export function uniqueLNodeTypes(lNodeTypes: Element[]): Element[] {
-  const seenIds = new Set<string>();
-  return lNodeTypes.filter(lt => {
-    const id = lNodeTypeId(lt);
-    if (!id || seenIds.has(id)) return false;
-    seenIds.add(id);
-    return true;
-  });
-}
-
 function sections(element: Element): Element[] {
   return Array.from(
     element.querySelectorAll(`:scope Private[type="${privType}"] > Section`)
