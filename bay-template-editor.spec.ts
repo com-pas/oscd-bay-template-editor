@@ -2,9 +2,11 @@
 import { html } from 'lit';
 import sinon, { spy } from 'sinon';
 import { fixture, expect } from '@open-wc/testing';
+import { identity } from '@openscd/scl-lib';
 import type { OscdOutlinedTextField } from '@omicronenergy/oscd-ui/textfield/OscdOutlinedTextField.js';
 import BayTemplatePlugin from './bay-template-editor.js';
 import { FunctionsLayer } from './components/functions-layer/functions-layer.js';
+import { FUNCTION_DIAGRAM_HIGHLIGHT_COLOR } from './const.js';
 import {
   emptyDoc,
   docWithSubstation,
@@ -37,6 +39,159 @@ describe('Bay Template Editor Plugin', () => {
       html`<oscd-editor-bay-template></oscd-editor-bay-template>`
     );
     await element.updateComplete;
+  });
+
+  describe('function parent highlights', () => {
+    it('keeps the selected bay highlighted while a row on equipment is hovered', async () => {
+      const doc = new DOMParser().parseFromString(
+        docWithBayAndFunctions,
+        'application/xml'
+      );
+      const first = doc.querySelector('Function[name="F1"]')!;
+      const second = doc.querySelector('Function[name="F2"]')!;
+      const bay = doc.querySelector('Bay')!;
+      const equipment = doc.querySelector('ConductingEquipment')!;
+      const layout = second.getElementsByTagNameNS(
+        'https://openscd.org/SCL/SSD/SLD/v0',
+        'SLDAttributes'
+      )[0];
+      layout.setAttributeNS(
+        'https://openscd.org/SCL/SSD/SLD/v0',
+        'eosld:x',
+        '10'
+      );
+      layout.setAttributeNS(
+        'https://openscd.org/SCL/SSD/SLD/v0',
+        'eosld:y',
+        '10'
+      );
+      equipment.appendChild(second);
+      element.doc = doc;
+      element.showFunctions = true;
+      await element.updateComplete;
+      const layer = element.shadowRoot!.querySelector(
+        'functions-layer'
+      ) as FunctionsLayer;
+      await layer.updateComplete;
+      await layer.updateComplete;
+      const stack = layer.shadowRoot!.querySelector<SVGGElement>(
+        'g.function[role="button"]'
+      )!;
+      stack.dispatchEvent(new MouseEvent('mouseenter'));
+      await layer.updateComplete;
+      await element.updateComplete;
+      expect(element.functionHoverHighlight).to.have.length(0);
+      stack.dispatchEvent(new MouseEvent('mouseleave'));
+      stack.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await layer.updateComplete;
+      const row1 = layer.shadowRoot!.querySelector<SVGGElement>(
+        '.function-stack-row[aria-label="F1"]'
+      )!;
+      const row2 = layer.shadowRoot!.querySelector<SVGGElement>(
+        '.function-stack-row[aria-label="F2"]'
+      )!;
+      row1.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await layer.updateComplete;
+      await element.updateComplete;
+      expect(layer.selectedFunctionElement).to.equal(first);
+      expect(element.functionSelectionHighlight[0].id).to.equal(
+        identity(bay).toString()
+      );
+      expect(element.functionSelectionHighlight[0].style.fillOpacity).to.equal(
+        0.07
+      );
+      expect(element.functionSelectionHighlight[0].style.stroke).to.equal(
+        FUNCTION_DIAGRAM_HIGHLIGHT_COLOR
+      );
+      expect(element.functionSelectionHighlight[0].style.fill).to.equal(
+        FUNCTION_DIAGRAM_HIGHLIGHT_COLOR
+      );
+      expect(
+        element.functionSelectionHighlight[0].style.strokeWidth *
+          element.gridSize
+      ).to.equal(2);
+      row1.dispatchEvent(new MouseEvent('mouseenter'));
+      await layer.updateComplete;
+      await element.updateComplete;
+      expect(element.functionHoverHighlight).to.have.length(0);
+      expect(element.functionSelectionHighlight[0].style.fillOpacity).to.equal(
+        0.07
+      );
+      row1.dispatchEvent(new MouseEvent('mouseleave'));
+      row2.dispatchEvent(new MouseEvent('mouseenter'));
+      await layer.updateComplete;
+      await element.updateComplete;
+      expect(element.functionHoverHighlight[0].id).to.equal(
+        identity(equipment).toString()
+      );
+      expect(element.functionHoverHighlight[0].style.fillOpacity).to.equal(0.1);
+      expect(
+        element.functionHoverHighlight[0].style.strokeWidth * element.gridSize
+      ).to.equal(1.5);
+      expect(element.functionSelectionHighlight[0].id).to.equal(
+        identity(bay).toString()
+      );
+      row2.dispatchEvent(new MouseEvent('mouseleave'));
+      await layer.updateComplete;
+      await element.updateComplete;
+      expect(element.functionHoverHighlight).to.have.length(0);
+      expect(element.functionSelectionHighlight[0].id).to.equal(
+        identity(bay).toString()
+      );
+      row2.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await layer.updateComplete;
+      await element.updateComplete;
+      expect(element.functionSelectionHighlight[0].id).to.equal(
+        identity(equipment).toString()
+      );
+      expect(element.functionSelectionHighlight[0].style.fillOpacity).to.equal(
+        0.2
+      );
+      element.gridSize = 48;
+      await element.updateComplete;
+      await element.updateComplete;
+      expect(
+        element.functionSelectionHighlight[0].style.strokeWidth *
+          element.gridSize
+      ).to.equal(2);
+    });
+
+    it('uses thinner hover outlines for transformer and bay parents', async () => {
+      const doc = new DOMParser().parseFromString(
+        docWithBayAndFunctions,
+        'application/xml'
+      );
+      const transformer = doc.createElementNS(
+        doc.documentElement.namespaceURI,
+        'PowerTransformer'
+      );
+      transformer.setAttribute('name', 'T1');
+      doc.querySelector('Substation')!.appendChild(transformer);
+      const fn = doc.querySelector('Function[name="F1"]')!;
+      transformer.appendChild(fn);
+      element.doc = doc;
+      await element.updateComplete;
+      element.handleFunctionHover(fn);
+      await element.updateComplete;
+      expect(element.functionHoverHighlight[0].id).to.equal(
+        identity(transformer).toString()
+      );
+      expect(element.functionHoverHighlight[0].style.fillOpacity).to.equal(0.1);
+      expect(
+        element.functionHoverHighlight[0].style.strokeWidth * element.gridSize
+      ).to.equal(1.5);
+      element.handleFunctionHover(doc.querySelector('Function[name="F2"]')!);
+      await element.updateComplete;
+      expect(element.functionHoverHighlight[0].id).to.equal(
+        identity(doc.querySelector('Bay')!).toString()
+      );
+      expect(element.functionHoverHighlight[0].style.fillOpacity).to.equal(
+        0.04
+      );
+      expect(
+        element.functionHoverHighlight[0].style.strokeWidth * element.gridSize
+      ).to.equal(1.5);
+    });
   });
 
   describe('createFunction', () => {
