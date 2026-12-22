@@ -3,6 +3,7 @@ export type HighlightStyle = {
   stroke: string;
   strokeWidth: number;
   fill: string;
+  fillOpacity?: number;
   opacity?: number;
 };
 
@@ -29,6 +30,10 @@ export const SELECTED_PSR_HIGHLIGHT_STYLE = {
   fill: '#d3b9ec',
   opacity: 0.5,
 } as const;
+
+export const FUNCTION_DIAGRAM_HOVER_WIDTH_PX = 1.5;
+export const FUNCTION_DIAGRAM_SELECTED_WIDTH_PX = 2;
+export const FUNCTION_DIAGRAM_HIGHLIGHT_COLOR = 'var(--oscd-violet)';
 
 /** Highlight style applied to the Function when selecting a source for Link */
 export const SOURCE_CANDIDATE_HIGHLIGHT_STYLE = {

@@ -612,6 +612,7 @@ function createHighlightRectangle(
     stroke: string;
     strokeWidth: number;
     fill: string;
+    fillOpacity?: number;
     opacity?: number;
   }
 ): SVGRectElement {
@@ -625,6 +626,9 @@ function createHighlightRectangle(
   rect.setAttribute('width', `${bbox.width + padding * 2}`);
   rect.setAttribute('height', `${bbox.height + padding * 2}`);
   rect.setAttribute('fill', style.fill);
+  if (style.fillOpacity !== undefined) {
+    rect.setAttribute('fill-opacity', `${style.fillOpacity}`);
+  }
   rect.setAttribute('stroke', style.stroke);
   rect.setAttribute('stroke-width', `${style.strokeWidth}`);
   if (style.opacity !== undefined) {
@@ -669,6 +673,7 @@ export function highlightBusbars(
     stroke: string;
     strokeWidth: number;
     fill: string;
+    fillOpacity?: number;
     opacity?: number;
   }
 ): void {
