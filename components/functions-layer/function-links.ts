@@ -222,17 +222,8 @@ export function isSourceFunction(lnode: Element): boolean {
   const doc = functionElement?.ownerDocument;
   if (!functionElement || !doc) return false;
 
-  const lnodeName = `${lnode.getAttribute('lnClass') ?? ''}${
-    lnode.getAttribute('lnInst') ?? ''
-  }`;
-  const subFunction = lnode.closest('EqSubFunction, SubFunction');
-  const lnodePath = [
-    getProcessPath(functionElement),
-    subFunction?.getAttribute('name'),
-    lnodeName,
-  ]
-    .filter(Boolean)
-    .join('/');
+  const lnodePath = getLNodeSourcePath(lnode);
+  if (!lnodePath) return false;
 
   return Array.from(doc.getElementsByTagNameNS(eTr6100Ns, 'SourceRef')).some(
     sourceRef => sourceRef.getAttribute('source')?.startsWith(`${lnodePath}.`)

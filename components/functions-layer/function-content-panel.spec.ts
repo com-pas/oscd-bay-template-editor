@@ -9,6 +9,7 @@ import {
   docWithSourceRef,
   docWithNestedFunctions,
   docWithSubFunctionLNode,
+  docWithSubFunctionSourceLink,
 } from '../../testfiles.js';
 
 if (!customElements.get('function-content-panel')) {
@@ -72,6 +73,50 @@ describe('FunctionContentPanel', () => {
     const lnodeItem = lNodesList?.querySelector('oscd-list-item');
     expect(lnodeItem).to.exist;
     expect(lnodeItem?.textContent).to.include('LLN0');
+  });
+
+  it('shows a deeply nested source icon and dispatches its link selection context', async () => {
+    const doc = new DOMParser().parseFromString(
+      docWithSubFunctionSourceLink,
+      'application/xml'
+    );
+    const functionElement = doc.querySelector('Function[name="a"]')!;
+    const outer = functionElement.querySelector('SubFunction')!;
+    const lnode = outer.querySelector('LNode')!;
+    const middle = doc.createElementNS(outer.namespaceURI, 'SubFunction');
+    const inner = doc.createElementNS(outer.namespaceURI, 'SubFunction');
+    middle.setAttribute('name', 'Middle');
+    inner.setAttribute('name', 'Inner');
+    inner.appendChild(lnode);
+    middle.appendChild(inner);
+    outer.appendChild(middle);
+    doc
+      .querySelector('SourceRef')!
+      .setAttribute(
+        'source',
+        'S1/V1/B1/a/sf1/Middle/Inner/TCTR1.Amp.instMag.f'
+      );
+    element.functionElement = functionElement;
+    await element.updateComplete;
+
+    const icon = element.shadowRoot?.querySelector(
+      'oscd-icon[title="Source Function"]'
+    );
+    expect(icon).to.exist;
+    (icon!.closest('oscd-list-item') as HTMLElement).click();
+    await element.updateComplete;
+    const startSpy = spy();
+    element.addEventListener('start-create-function-link', startSpy);
+    (
+      element.shadowRoot?.querySelector(
+        '[data-testid="create-function-link-btn"]'
+      ) as HTMLElement
+    ).click();
+    expect(startSpy.calledOnce).to.be.true;
+    expect(startSpy.firstCall.args[0].detail.subFunctionElement).to.equal(
+      inner
+    );
+    expect(startSpy.firstCall.args[0].detail.lNodeElement).to.equal(lnode);
   });
 
   it('dispatches close event when close button is clicked', async () => {

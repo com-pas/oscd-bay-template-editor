@@ -183,24 +183,18 @@ function buildGroupKey(
 
 function collectLNodeContexts(sourceFunction: Element): LNodeContext[] {
   const contexts: LNodeContext[] = [];
-
-  getChildrenByTagName(sourceFunction, 'LNode').forEach(lnode => {
-    contexts.push({ lnode, subFunctionName: null });
-  });
-
-  getChildrenByTagName(sourceFunction, 'SubFunction').forEach(subFunction => {
-    const subFunctionName = subFunction.getAttribute('name') ?? '';
-    getChildrenByTagName(subFunction, 'LNode').forEach(lnode => {
-      contexts.push({ lnode, subFunctionName });
+  const tag =
+    sourceFunction.tagName === 'EqFunction' ? 'EqSubFunction' : 'SubFunction';
+  const visit = (parent: Element, path: string | null) => {
+    getChildrenByTagName(parent, 'LNode').forEach(lnode => {
+      contexts.push({ lnode, subFunctionName: path });
     });
-  });
-
-  getChildrenByTagName(sourceFunction, 'EqSubFunction').forEach(subFunction => {
-    const subFunctionName = subFunction.getAttribute('name') ?? '';
-    getChildrenByTagName(subFunction, 'LNode').forEach(lnode => {
-      contexts.push({ lnode, subFunctionName });
+    getChildrenByTagName(parent, tag).forEach(subFunction => {
+      const name = subFunction.getAttribute('name') ?? '';
+      visit(subFunction, path === null ? name : `${path}/${name}`);
     });
-  });
+  };
+  visit(sourceFunction, null);
 
   return contexts;
 }

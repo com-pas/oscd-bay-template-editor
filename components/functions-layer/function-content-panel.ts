@@ -1,4 +1,4 @@
-import { LitElement, html, css, nothing } from 'lit';
+import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { ScopedElementsMixin } from '@open-wc/scoped-elements/lit-element.js';
@@ -238,6 +238,31 @@ export class FunctionContentPanel extends ScopedElementsMixin(LitElement) {
     `;
   }
 
+  private renderSubFunction(subFn: Element): TemplateResult {
+    const sfName = subFn.getAttribute('name') ?? '';
+    const sfDesc = subFn.getAttribute('desc') ?? '';
+    const lnodes = this.getLNodes(subFn);
+    const children = Array.from(subFn.children).filter(
+      child => child.tagName === subFn.tagName
+    );
+    return html`
+      <oscd-list-item>
+        <span slot="headline">${sfName}</span>
+        ${sfDesc
+          ? html`<span slot="supporting-text">${sfDesc}</span>`
+          : nothing}
+        ${lnodes.length > 0 || children.length > 0
+          ? html`
+              <div slot="supporting-text" class="lnode-chips">
+                ${lnodes.map(ln => this.renderLNodeItem(ln, subFn))}
+                ${children.map(child => this.renderSubFunction(child))}
+              </div>
+            `
+          : nothing}
+      </oscd-list-item>
+    `;
+  }
+
   render() {
     if (!this.functionElement) {
       return nothing;
@@ -277,28 +302,7 @@ export class FunctionContentPanel extends ScopedElementsMixin(LitElement) {
           ? html`
               <div class="section-label">SubFunctions</div>
               <oscd-list>
-                ${subFunctions.map(subFn => {
-                  const sfName = subFn.getAttribute('name') ?? '';
-                  const sfDesc = subFn.getAttribute('desc') ?? '';
-                  const lnodes = this.getLNodes(subFn);
-                  return html`
-                    <oscd-list-item>
-                      <span slot="headline">${sfName}</span>
-                      ${sfDesc
-                        ? html`<span slot="supporting-text">${sfDesc}</span>`
-                        : nothing}
-                      ${lnodes.length > 0
-                        ? html`
-                            <div slot="supporting-text" class="lnode-chips">
-                              ${lnodes.map(ln =>
-                                this.renderLNodeItem(ln, subFn)
-                              )}
-                            </div>
-                          `
-                        : nothing}
-                    </oscd-list-item>
-                  `;
-                })}
+                ${subFunctions.map(subFn => this.renderSubFunction(subFn))}
               </oscd-list>
             `
           : nothing}
