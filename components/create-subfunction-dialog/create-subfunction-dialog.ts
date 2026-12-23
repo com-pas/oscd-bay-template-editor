@@ -436,40 +436,49 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
       </div>
 
       <div slot="content">
-        <div class="section">
-          <edit-list
-            title=${`${this.elementName}s`}
-            itemName=${this.elementName}
-            .items=${this.subFunctions}
-            .itemHeadline=${(sf: SubFunctionData) => sf.name}
-            .showEditButton=${true}
-            @add-item=${this.handleAddSubFunction}
-            @edit-item=${(e: CustomEvent<ItemEventDetail<SubFunctionData>>) =>
-              this.handleEditSubFunction(e.detail.item)}
-            @delete-item=${(e: CustomEvent<ItemEventDetail<SubFunctionData>>) =>
-              this.handleDeleteSubFunction(e.detail.item)}
-          ></edit-list>
-        </div>
-        <oscd-divider></oscd-divider>
+        ${this.pickerOpen
+          ? nothing
+          : html`
+              <div class="section">
+                <edit-list
+                  title=${`${this.elementName}s`}
+                  itemName=${this.elementName}
+                  .items=${this.subFunctions}
+                  .itemHeadline=${(sf: SubFunctionData) => sf.name}
+                  .showEditButton=${true}
+                  @add-item=${this.handleAddSubFunction}
+                  @edit-item=${(
+                    e: CustomEvent<ItemEventDetail<SubFunctionData>>
+                  ) => this.handleEditSubFunction(e.detail.item)}
+                  @delete-item=${(
+                    e: CustomEvent<ItemEventDetail<SubFunctionData>>
+                  ) => this.handleDeleteSubFunction(e.detail.item)}
+                ></edit-list>
+              </div>
+              <oscd-divider></oscd-divider>
+            `}
         <div class="section">
           <div class="section-header">
             <h4>LNodes</h4>
-            <div class="section-actions">
-              <oscd-icon-button
-                title="Remove LNode"
-                ?disabled=${this.selectedLNode === null}
-                @click=${this.handleRemoveLNode}
-              >
-                <oscd-icon>remove</oscd-icon>
-              </oscd-icon-button>
-              <oscd-icon-button
-                title="Add LNode"
-                ?disabled=${this.pickerOpen}
-                @click=${this.handleAddLNode}
-              >
-                <oscd-icon>add</oscd-icon>
-              </oscd-icon-button>
-            </div>
+            ${this.pickerOpen
+              ? nothing
+              : html`
+                  <div class="section-actions">
+                    <oscd-icon-button
+                      title="Remove LNode"
+                      ?disabled=${this.selectedLNode === null}
+                      @click=${this.handleRemoveLNode}
+                    >
+                      <oscd-icon>remove</oscd-icon>
+                    </oscd-icon-button>
+                    <oscd-icon-button
+                      title="Add LNode"
+                      @click=${this.handleAddLNode}
+                    >
+                      <oscd-icon>add</oscd-icon>
+                    </oscd-icon-button>
+                  </div>
+                `}
           </div>
 
           ${this.pickerOpen
