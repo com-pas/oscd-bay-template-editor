@@ -206,6 +206,10 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
   updated(changedProperties: Map<string, any>) {
     super.updated(changedProperties);
 
+    if (changedProperties.has('doc')) {
+      this.selectedFunctionElement = undefined;
+    }
+
     if (changedProperties.has('selectedFunctionElement')) {
       this.onSelectFunction?.(this.selectedFunctionElement ?? null);
     }
