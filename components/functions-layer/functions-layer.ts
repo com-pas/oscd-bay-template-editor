@@ -33,13 +33,27 @@ import {
   type FunctionLinkOverviewSaveDetail,
 } from './function-link-overview.js';
 import {
+  groupFunctionsByPosition,
+  getExpandedStackLayout,
+  getExpandedRowGeometry,
+} from './function-stacks.js';
+import {
   LINK_SERVICE_COLORS,
-  SELECTED_PSR_HIGHLIGHT_STYLE,
+  FUNCTION_DIAGRAM_HOVER_WIDTH_PX,
+  FUNCTION_DIAGRAM_SELECTED_WIDTH_PX,
+  FUNCTION_DIAGRAM_HIGHLIGHT_COLOR,
   SOURCE_CANDIDATE_HIGHLIGHT_STYLE,
   EMPTY_FUNCTION_STYLE,
 } from '../../const.js';
 
 type Point = [number, number];
+
+const STACK_SELECTED_FILL =
+  'color-mix(in srgb, var(--oscd-violet) 35%, var(--oscd-base3))';
+
+const LINK_SERVICES = Object.keys(LINK_SERVICE_COLORS).sort((a, b) =>
+  a.localeCompare(b)
+);
 
 type FunctionData = {
   element: Element;
@@ -48,6 +62,16 @@ type FunctionData = {
   y: number;
   parent?: Element | null;
 };
+
+type HoverTarget = {
+  kind: 'function' | 'stack' | 'row';
+  fn: FunctionData;
+  group?: FunctionData[];
+};
+
+function getFunctionStackKey(group: FunctionData[]): string {
+  return `${group[0].x}:${group[0].y}`;
+}
 
 export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
   static get scopedElements() {
@@ -68,16 +92,17 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
   private contextMenu?: { element: Element; x: number; y: number };
 
   private readonly FUNCTION_BOX = {
-    HEIGHT: 1,
-    ICON_SIZE: 0.8,
-    ICON_WIDTH: 0.8,
-    FONT_SIZE: 0.5,
-    CHAR_WIDTH: 0.24,
-    PADDING: 0.4,
-    SPACING: 0.2,
-    MIN_WIDTH: 2,
+    HEIGHT: 0.9,
+    ICON_SIZE: 0.45,
+    ICON_WIDTH: 0.45,
+    FONT_SIZE: 0.45,
+    CHAR_WIDTH: 0.27,
+    PADDING: 0.3,
+    SPACING: 0.05,
+    MIN_WIDTH: 1.5,
     BORDER_RADIUS: 0.15,
     STROKE_WIDTH: 0.04,
+    NORMAL_STROKE_WIDTH: 0.02,
   } as const;
 
   private readonly FUNCTION_COLORS = {
@@ -124,6 +149,12 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
   onSelectFunction?: (element: Element | null) => void;
 
   @property({ attribute: false })
+  onContextMenuFunction?: (element: Element | null) => void;
+
+  @property({ attribute: false })
+  resolveFunctionParent?: (element: Element) => Element | null;
+
+  @property({ attribute: false })
   onCreateFunctionLink?: (context: LNodeSelectionContext) => void;
 
   @property({ attribute: false })
@@ -147,6 +178,8 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
   @state()
   functions: FunctionData[] = [];
 
+  private functionGroups: FunctionData[][] = [];
+
   @state()
   mouseX = 0;
 
@@ -160,13 +193,27 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
   sldOffsetLeft = 0;
 
   @state()
-  private hoveredFunction: Element | null = null;
+  private hoveredTarget: HoverTarget | null = null;
+
+  @state()
+  private focusedTarget: HoverTarget | null = null;
+
+  private reportedHover: Element | null = null;
+
+  @state()
+  private focusedFunction: Element | null = null;
+
+  @state()
+  private keyboardFocusedSelfLink: string | null = null;
 
   @state()
   private selectedLink: string | null = null;
 
   @state()
   private expandedOverviewDetails = true;
+
+  @state()
+  private expandedStackKey?: string;
 
   @query('svg')
   svg!: SVGSVGElement;
@@ -209,7 +256,9 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
     if (changedProperties.has('selectedFunctionElement')) {
       this.onSelectFunction?.(this.selectedFunctionElement ?? null);
     }
-
+    if (changedProperties.has('contextMenu')) {
+      this.onContextMenuFunction?.(this.contextMenu?.element ?? null);
+    }
     if (
       changedProperties.has('doc') ||
       changedProperties.has('substation') ||
@@ -217,6 +266,16 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
       changedProperties.has('editCount')
     ) {
       this.functions = this.extractFunctions();
+      this.functionGroups = groupFunctionsByPosition(this.functions);
+      if (
+        this.expandedStackKey &&
+        !this.functionGroups.some(
+          group =>
+            group.length > 1 &&
+            getFunctionStackKey(group) === this.expandedStackKey
+        )
+      )
+        this.expandedStackKey = undefined;
     }
 
     if (
@@ -227,8 +286,30 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
       requestAnimationFrame(() => this.calculateSldOffset());
     }
 
-    if (changedProperties.has('showLinks') && !this.showLinks) {
+    if (
+      this.selectedLink &&
+      (changedProperties.has('doc') ||
+        changedProperties.has('substation') ||
+        changedProperties.has('editCount')) &&
+      !this.getSelectedLink(this.getFunctionLinks())
+    ) {
       this.closeLinkOverview();
+    }
+
+    const hover = this.getHoverTarget();
+    let parentFunction = hover?.fn.element ?? null;
+    if (hover?.kind === 'stack' && hover.group) {
+      const parents = hover.group.map(item =>
+        this.resolveFunctionParent
+          ? this.resolveFunctionParent(item.element)
+          : item.element.parentElement
+      );
+      if (!parents[0] || parents.some(parent => parent !== parents[0]))
+        parentFunction = null;
+    }
+    if (parentFunction !== this.reportedHover) {
+      this.reportedHover = parentFunction;
+      this.onHoverFunction?.(parentFunction);
     }
   }
 
@@ -294,7 +375,7 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
       const x = Number.parseFloat(xAttr);
       const y = Number.parseFloat(yAttr);
 
-      if (Number.isNaN(x) || Number.isNaN(y)) return;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
 
       result.push({
         element: fn,
@@ -306,6 +387,45 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
     });
 
     return result;
+  }
+
+  private getFunctionGroup(fn: FunctionData): FunctionData[] {
+    return (
+      this.functionGroups.find(group =>
+        group.some(item => item.element === fn.element)
+      ) ?? [fn]
+    );
+  }
+
+  private getStackTop(group: FunctionData[]): FunctionData {
+    return (
+      group.find(fn => fn.element === this.selectedFunctionElement) ??
+      group[group.length - 1]
+    );
+  }
+
+  private getExpandedStackLayout(group: FunctionData[]) {
+    const { width, height } = this.getSvgDimensions();
+    const hostWidth = this.getBoundingClientRect().width;
+    const visibleLeft = Math.max(0, -this.sldOffsetLeft / this.gridSize);
+    const visibleRight = hostWidth
+      ? Math.min(width, (hostWidth - this.sldOffsetLeft) / this.gridSize)
+      : width;
+    return getExpandedStackLayout(
+      this.getCollapsedStackGeometry(group),
+      group.length,
+      { height, visibleLeft, visibleRight }
+    );
+  }
+
+  private getExpandedRowGeometry(
+    group: FunctionData[],
+    fn: FunctionData
+  ): FunctionBoxGeometry {
+    return getExpandedRowGeometry(
+      this.getExpandedStackLayout(group),
+      group.indexOf(fn)
+    );
   }
 
   private getSvgDimensions(): { width: number; height: number } {
@@ -328,6 +448,11 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
       this.FUNCTION_BOX;
     const textWidth = name.length * CHAR_WIDTH;
     return Math.max(MIN_WIDTH, ICON_WIDTH + SPACING + textWidth + PADDING);
+  }
+
+  private calculateStackCounterWidth(group: FunctionData[]): number {
+    const counter = `+${group.length - 1}`;
+    return counter.length * this.FUNCTION_BOX.CHAR_WIDTH + 0.3;
   }
 
   private finalizeFunctionPlacement(fn: FunctionData): void {
@@ -356,6 +481,7 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
     e.stopPropagation();
 
     if (this.selectingLinkSource) {
+      this.expandedStackKey = undefined;
       if (this.linkSourceCandidates.includes(fn.element)) {
         this.onSelectSourceFunction?.(fn.element);
       }
@@ -369,15 +495,83 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
 
     // Ctrl/Cmd + click to start placing, regular click to select
     if (e.ctrlKey || e.metaKey) {
+      this.expandedStackKey = undefined;
       this.startPlacingFunction(fn);
     } else {
+      const group = this.getFunctionGroup(fn);
+      if (
+        this.expandedStackKey &&
+        this.expandedStackKey !== getFunctionStackKey(group)
+      )
+        this.expandedStackKey = undefined;
       this.selectedFunctionElement = fn.element;
     }
+  }
+
+  private handleStackClick(group: FunctionData[], e: MouseEvent) {
+    if (this.disabled) return;
+    e.stopPropagation();
+
+    if (e.ctrlKey || e.metaKey) {
+      this.expandedStackKey = undefined;
+      this.startPlacingFunction(this.getStackTop(group));
+      return;
+    }
+
+    this.toggleStack(group);
+  }
+
+  private toggleStack(group: FunctionData[]) {
+    const key = getFunctionStackKey(group);
+    this.expandedStackKey = this.expandedStackKey === key ? undefined : key;
+  }
+
+  private handleStackKeyDown(group: FunctionData[], e: KeyboardEvent) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!this.disabled) this.toggleStack(group);
+  }
+
+  private handleStackContextMenu(group: FunctionData[], e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.expandedStackKey = getFunctionStackKey(group);
+  }
+
+  private handleStackRowClick(fn: FunctionData, e: MouseEvent) {
+    e.stopPropagation();
+    if (this.disabled) return;
+    if (this.selectingLinkSource) {
+      if (this.linkSourceCandidates.includes(fn.element))
+        this.onSelectSourceFunction?.(fn.element);
+      return;
+    }
+    this.selectedFunctionElement = fn.element;
+  }
+
+  private handleStackRowKeyDown(fn: FunctionData, e: KeyboardEvent) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (this.disabled) return;
+    if (this.selectingLinkSource) {
+      if (this.linkSourceCandidates.includes(fn.element))
+        this.onSelectSourceFunction?.(fn.element);
+      return;
+    }
+    this.selectedFunctionElement = fn.element;
   }
 
   private handleFunctionContextMenu(fn: FunctionData, e: MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
+    const group = this.getFunctionGroup(fn);
+    if (
+      this.expandedStackKey &&
+      this.expandedStackKey !== getFunctionStackKey(group)
+    )
+      this.expandedStackKey = undefined;
     this.contextMenu = { element: fn.element, x: e.clientX, y: e.clientY };
     requestAnimationFrame(() => {
       this.menuAnchor.style.left = `${e.clientX}px`;
@@ -400,7 +594,10 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
     if (!el) return;
     const fn = this.functions.find(f => f.element === el);
     if (!fn) return;
-    this.startPlacingFunction(fn);
+    if (this.getFunctionGroup(fn).length > 1)
+      this.onStartPlaceFunction?.(fn.element, [0, 0]);
+    else this.startPlacingFunction(fn);
+    this.expandedStackKey = undefined;
     this.closeContextMenu();
   }
 
@@ -418,22 +615,152 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
     }
   }
 
-  private handleFunctionMouseEnter(fn: FunctionData) {
-    if (!this.placing) {
-      this.hoveredFunction = fn.element;
-      this.onHoverFunction?.(fn.element);
+  private handleCanvasClick(e: MouseEvent) {
+    e.stopPropagation();
+    this.expandedStackKey = undefined;
+    this.handleContainerClick(e);
+  }
+
+  private getHoverTarget(): HoverTarget | null {
+    let target = this.hoveredTarget ?? this.focusedTarget;
+    if (this.contextMenu || this.placing || !target) return null;
+    const targetElement = target.fn.element;
+    if (!this.functions.some(fn => fn.element === targetElement)) return null;
+    if (target.kind === 'stack') {
+      const group = this.getFunctionGroup(target.fn);
+      if (group.length < 2) return null;
+      target = { ...target, group };
     }
+    if (
+      target.kind === 'stack' &&
+      target.group &&
+      this.expandedStackKey === getFunctionStackKey(target.group)
+    )
+      return null;
+    if (
+      target.kind === 'row' &&
+      !this.functionGroups.some(
+        group =>
+          group.length > 1 &&
+          getFunctionStackKey(group) === this.expandedStackKey &&
+          group.some(fn => fn.element === targetElement)
+      )
+    )
+      return null;
+    return target;
+  }
+
+  private handleFunctionMouseEnter(
+    fn: FunctionData,
+    kind: HoverTarget['kind'],
+    group?: FunctionData[]
+  ) {
+    if (!this.placing && !this.contextMenu)
+      this.hoveredTarget = { fn, kind, group };
   }
 
   private handleFunctionMouseLeave() {
-    this.hoveredFunction = null;
-    this.onHoverFunction?.(null);
+    this.hoveredTarget = null;
+  }
+
+  private handleFunctionFocusIn(
+    fn: FunctionData,
+    kind: HoverTarget['kind'],
+    e: FocusEvent,
+    group?: FunctionData[]
+  ) {
+    this.focusedFunction = fn.element;
+    this.keyboardFocusedSelfLink =
+      e.target instanceof Element && e.target.matches(':focus-visible')
+        ? e.target.getAttribute('data-link-id')
+        : null;
+    if (
+      !this.contextMenu &&
+      e.target instanceof Element &&
+      e.target.matches(':focus-visible')
+    )
+      this.focusedTarget = { fn, kind, group };
+  }
+
+  private handleFunctionFocusOut(e: FocusEvent) {
+    if (
+      e.currentTarget instanceof SVGElement &&
+      e.relatedTarget instanceof Node &&
+      e.currentTarget.contains(e.relatedTarget)
+    )
+      return;
+    this.focusedFunction = null;
+    this.focusedTarget = null;
+    this.keyboardFocusedSelfLink = null;
+  }
+
+  private getActiveStackRow(): Element | null {
+    const group = this.functionGroups.find(
+      items =>
+        items.length > 1 && getFunctionStackKey(items) === this.expandedStackKey
+    );
+    if (!group) return null;
+    const hover = this.getHoverTarget();
+    if (
+      hover?.kind === 'row' &&
+      group.some(fn => fn.element === hover.fn.element)
+    )
+      return hover.fn.element;
+    const selected = this.contextMenu?.element ?? this.selectedFunctionElement;
+    return group.some(fn => fn.element === selected) ? selected ?? null : null;
+  }
+
+  private getLinkOpacity(link: FunctionLink): number | undefined {
+    const group = this.functionGroups.find(
+      items =>
+        items.length > 1 && getFunctionStackKey(items) === this.expandedStackKey
+    );
+    if (!group) return undefined;
+    const active = this.getActiveStackRow();
+    if (active)
+      return link.sourceFunction === active || link.sinkFunction === active
+        ? 1
+        : 0.1;
+    return group.some(
+      fn =>
+        fn.element === link.sourceFunction || fn.element === link.sinkFunction
+    )
+      ? 1
+      : 0.2;
+  }
+
+  private getFunctionOpacity(fn: FunctionData, links: FunctionLink[]): number {
+    const active = this.getActiveStackRow();
+    if (
+      !active ||
+      fn.element === active ||
+      fn.element === this.selectedFunctionElement
+    )
+      return 1;
+    return links.some(
+      link =>
+        (link.sourceFunction === active && link.sinkFunction === fn.element) ||
+        (link.sinkFunction === active && link.sourceFunction === fn.element)
+    )
+      ? 1
+      : 0.35;
   }
 
   private getFunctionLinks(): FunctionLink[] {
     const scope: Element | Document | null =
       this.substation ?? this.doc ?? null;
     return buildFunctionLinks(scope, this.doc);
+  }
+
+  private isLinkVisible(link: FunctionLink): boolean {
+    return (
+      this.showLinks ||
+      link.id === this.selectedLink ||
+      link.sourceFunction === this.getHoverTarget()?.fn.element ||
+      link.sinkFunction === this.getHoverTarget()?.fn.element ||
+      (link.sourceFunction === link.sinkFunction &&
+        link.sourceFunction === this.focusedFunction)
+    );
   }
 
   private getSelectedLink(
@@ -458,7 +785,7 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
     return this.sldOffsetTop + lowestBottom * this.gridSize + 12;
   }
 
-  private getFunctionBoxGeometry(fn: FunctionData): FunctionBoxGeometry {
+  private getFunctionChipGeometry(fn: FunctionData): FunctionBoxGeometry {
     const width = this.calculateFunctionBoxWidth(fn.name);
     return {
       x: fn.x,
@@ -469,6 +796,35 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
       right: fn.x + width / 2,
       top: fn.y - this.FUNCTION_BOX.HEIGHT / 2,
       bottom: fn.y + this.FUNCTION_BOX.HEIGHT / 2,
+    };
+  }
+
+  private getFunctionBoxGeometry(fn: FunctionData): FunctionBoxGeometry {
+    const group = this.getFunctionGroup(fn);
+    if (group.length < 2) return this.getFunctionChipGeometry(fn);
+
+    if (this.expandedStackKey === getFunctionStackKey(group))
+      return this.getExpandedRowGeometry(group, fn);
+
+    return this.getCollapsedStackGeometry(group);
+  }
+
+  private getCollapsedStackGeometry(
+    group: FunctionData[]
+  ): FunctionBoxGeometry {
+    const top = this.getStackTop(group);
+    const width =
+      this.calculateFunctionBoxWidth(top.name) +
+      this.calculateStackCounterWidth(group);
+    return {
+      x: top.x,
+      y: top.y,
+      width,
+      height: this.FUNCTION_BOX.HEIGHT,
+      left: top.x - width / 2,
+      right: top.x + width / 2,
+      top: top.y - this.FUNCTION_BOX.HEIGHT / 2,
+      bottom: top.y + this.FUNCTION_BOX.HEIGHT / 2,
     };
   }
 
@@ -527,6 +883,8 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
   }
 
   private renderFunctionLink(link: FunctionLink) {
+    if (link.sourceFunction === link.sinkFunction) return nothing;
+
     const sourceFn = this.functions.find(
       fn => fn.element === link.sourceFunction
     );
@@ -548,6 +906,11 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
           class="function-link-visible"
           d="${path}"
           stroke="${color}"
+          style="${
+            this.getLinkOpacity(link) === undefined
+              ? nothing
+              : `opacity:${this.getLinkOpacity(link)}`
+          }"
           marker-end="url(#function-link-arrow-${link.service})"
         ></path>
         <path
@@ -564,28 +927,151 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
     `;
   }
 
-  private renderFunction(fn: FunctionData, preview = false) {
+  private renderSelfLinkBadge(
+    fn: FunctionData,
+    link: FunctionLink,
+    overlay = false,
+    box = this.getFunctionChipGeometry(fn),
+    accessible = false
+  ) {
+    const cx = accessible
+      ? box.right - 0.45 - link.parallelIndex * 0.55
+      : box.right + link.parallelIndex * 0.65;
+    const cy = accessible ? box.y : box.top;
+    const color = LINK_SERVICE_COLORS[link.service];
+    const keyboardFocused = overlay && this.keyboardFocusedSelfLink === link.id;
+    const blocked =
+      overlay &&
+      this.selectingLinkSource &&
+      !this.linkSourceCandidates.includes(fn.element);
+    return svg`
+      <g
+        class="self-link ${overlay ? 'self-link-overlay' : ''} ${
+      this.selectedLink === link.id ? 'selected' : ''
+    } ${keyboardFocused ? 'keyboard-focused' : ''} ${
+      blocked ? 'source-blocked' : ''
+    }"
+        data-testid="${overlay ? 'self-link-overlay' : 'self-link'}"
+        data-link-id="${link.id}"
+        style="${
+          this.getLinkOpacity(link) === undefined
+            ? nothing
+            : `opacity:${this.getLinkOpacity(link)}`
+        }"
+        role="${overlay && !accessible ? nothing : 'button'}"
+        tabindex="${overlay && !accessible ? nothing : '0'}"
+        aria-hidden="${overlay && !accessible ? 'true' : nothing}"
+        aria-label="${
+          overlay && !accessible
+            ? nothing
+            : `${link.service} self-link for ${fn.name}`
+        }"
+        @mouseenter=${
+          overlay
+            ? () =>
+                this.handleFunctionMouseEnter(
+                  fn,
+                  accessible ? 'row' : 'function'
+                )
+            : nothing
+        }
+        @mouseleave=${overlay ? () => this.handleFunctionMouseLeave() : nothing}
+        @focusin=${
+          overlay
+            ? (e: FocusEvent) =>
+                this.handleFunctionFocusIn(
+                  fn,
+                  accessible ? 'row' : 'function',
+                  e
+                )
+            : nothing
+        }
+        @focusout=${
+          overlay ? (e: FocusEvent) => this.handleFunctionFocusOut(e) : nothing
+        }
+        @contextmenu=${
+          overlay
+            ? (e: MouseEvent) => this.handleFunctionContextMenu(fn, e)
+            : nothing
+        }
+        @click=${(e: MouseEvent) => {
+          e.stopPropagation();
+          this.handleLinkClick(link.id);
+        }}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          e.stopPropagation();
+          this.handleLinkClick(link.id);
+        }}
+      >
+        <circle class="self-link-indicator" cx="${cx}" cy="${cy}" r="0.28"
+          fill="var(--oscd-base3)" stroke="${color}" stroke-width="0.06"></circle>
+        <circle class="self-link-focus" cx="${cx}" cy="${cy}" r="0.36"
+          fill="none" stroke="${color}" stroke-width="0.05"></circle>
+        <text x="${cx}" y="${cy}" text-anchor="middle"
+          dominant-baseline="central" alignment-baseline="central"
+          font-family="Material Symbols Outlined" font-size="0.4px"
+          fill="${color}">repeat</text>
+        <title>${link.service} self-link</title>
+      </g>
+    `;
+  }
+
+  private renderFunction(
+    fn: FunctionData,
+    preview: boolean,
+    selfLinks: FunctionLink[],
+    geometry: FunctionBoxGeometry | undefined,
+    stackGroup: FunctionData[] | undefined,
+    links: FunctionLink[]
+  ) {
     if (this.placing === fn.element && !preview) {
       return nothing;
     }
-    const isEmpty = isFunctionEmpty(fn.element);
     const isPlacing = this.placing === fn.element;
-    let { x, y } = fn;
+    const functionGeometry = geometry ?? this.getFunctionChipGeometry(fn);
+    let { x, y } = functionGeometry;
 
     if (isPlacing) {
       x = this.mouseX - this.placingOffset[0];
       y = this.mouseY - this.placingOffset[1];
     }
 
-    const { HEIGHT, ICON_SIZE, FONT_SIZE, BORDER_RADIUS, STROKE_WIDTH } =
-      this.FUNCTION_BOX;
+    const {
+      HEIGHT,
+      ICON_SIZE,
+      ICON_WIDTH,
+      FONT_SIZE,
+      PADDING,
+      SPACING,
+      BORDER_RADIUS,
+      STROKE_WIDTH,
+      NORMAL_STROKE_WIDTH,
+    } = this.FUNCTION_BOX;
     const { NORMAL_FILL, PREVIEW_FILL, PREVIEW_STROKE, STROKE } =
       this.FUNCTION_COLORS;
 
-    const boxWidth = this.calculateFunctionBoxWidth(fn.name);
+    const boxWidth = functionGeometry.width;
     const rectX = x - boxWidth / 2;
     const rectY = y - HEIGHT / 2;
 
+    const hover = this.getHoverTarget();
+    const isHovered = stackGroup
+      ? hover?.kind === 'stack' &&
+        !!hover.group &&
+        getFunctionStackKey(hover.group) === getFunctionStackKey(stackGroup)
+      : hover?.kind === 'function' && hover.fn.element === fn.element;
+    const isSelected = stackGroup
+      ? stackGroup.some(
+          item =>
+            item.element === this.selectedFunctionElement ||
+            item.element === this.contextMenu?.element
+        )
+      : fn.element === this.selectedFunctionElement ||
+        fn.element === this.contextMenu?.element;
+    const isOpen =
+      !!stackGroup && this.expandedStackKey === getFunctionStackKey(stackGroup);
     let classAttr = 'function';
     if (preview) classAttr += ' preview';
     if (isPlacing) classAttr += ' placing';
@@ -594,17 +1080,25 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
       classAttr += ' source-candidate';
     if (this.selectingLinkSource && !isSourceCandidate)
       classAttr += ' source-blocked';
-    const isHovered = this.hoveredFunction === fn.element;
-    const isSelected = this.selectedFunctionElement === fn.element;
     if (isSelected) classAttr += ' selected';
 
     let fill: string;
     let stroke: string;
     let strokeWidth: number;
-    if (isSelected || isHovered) {
-      fill = SELECTED_PSR_HIGHLIGHT_STYLE.fill;
-      stroke = SELECTED_PSR_HIGHLIGHT_STYLE.stroke;
-      strokeWidth = SELECTED_PSR_HIGHLIGHT_STYLE.strokeWidth;
+    if (isSelected) {
+      fill = stackGroup
+        ? STACK_SELECTED_FILL
+        : FUNCTION_DIAGRAM_HIGHLIGHT_COLOR;
+      stroke = FUNCTION_DIAGRAM_HIGHLIGHT_COLOR;
+      strokeWidth = FUNCTION_DIAGRAM_SELECTED_WIDTH_PX / this.gridSize;
+    } else if (isHovered) {
+      fill = NORMAL_FILL;
+      stroke = FUNCTION_DIAGRAM_HIGHLIGHT_COLOR;
+      strokeWidth = FUNCTION_DIAGRAM_HOVER_WIDTH_PX / this.gridSize;
+    } else if (isOpen) {
+      fill = NORMAL_FILL;
+      stroke = 'var(--oscd-primary)';
+      strokeWidth = STROKE_WIDTH;
     } else if (this.selectingLinkSource && isSourceCandidate) {
       fill = SOURCE_CANDIDATE_HIGHLIGHT_STYLE.fill;
       stroke = SOURCE_CANDIDATE_HIGHLIGHT_STYLE.stroke;
@@ -613,24 +1107,84 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
       fill = PREVIEW_FILL;
       stroke = PREVIEW_STROKE;
       strokeWidth = STROKE_WIDTH;
-    } else if (isEmpty) {
+    } else if (isFunctionEmpty(fn.element)) {
       fill = EMPTY_FUNCTION_STYLE.fill;
       stroke = EMPTY_FUNCTION_STYLE.stroke;
       strokeWidth = STROKE_WIDTH;
     } else {
       fill = NORMAL_FILL;
       stroke = STROKE;
-      strokeWidth = STROKE_WIDTH;
+      strokeWidth = NORMAL_STROKE_WIDTH;
     }
 
     const centerY = rectY + HEIGHT / 2;
+    const stackLabel = stackGroup
+      ? `${stackGroup.length} functions at this position: ${stackGroup
+          .map(item => item.name)
+          .join(', ')}`
+      : '';
+    const tooltip = stackGroup
+      ? `${stackGroup
+          .map(item => item.name)
+          .join(', ')}. Click to choose a function`
+      : fn.name;
+    const counter = stackGroup ? `+${stackGroup.length - 1}` : '';
+    const counterWidth = stackGroup
+      ? this.calculateStackCounterWidth(stackGroup)
+      : 0;
+    const right = rectX + boxWidth;
+    const inset = strokeWidth / 2;
+    const radius = Math.max(0, BORDER_RADIUS - inset);
+    const counterLeft = right - counterWidth;
+    const counterRight = right - inset;
+    const counterTop = rectY + inset;
+    const counterBottom = rectY + HEIGHT - inset;
+    let counterFill = 'currentColor';
+    if (isOpen) counterFill = 'var(--oscd-primary)';
+    if (isSelected) counterFill = FUNCTION_DIAGRAM_HIGHLIGHT_COLOR;
+    let textColor = 'light-dark(var(--oscd-base03), var(--oscd-base3))';
+    if (isSelected)
+      textColor = stackGroup
+        ? 'var(--oscd-base03)'
+        : 'light-dark(var(--oscd-base3), var(--oscd-base03))';
+
     return svg`<g class="${classAttr}"
-         @click=${(e: MouseEvent) => this.handleFunctionClick(fn, e)}
-         @mouseenter=${() => this.handleFunctionMouseEnter(fn)}
+         role="${stackGroup ? 'button' : nothing}"
+         aria-label="${stackGroup ? stackLabel : nothing}"
+         aria-expanded="${
+           stackGroup
+             ? this.expandedStackKey === getFunctionStackKey(stackGroup)
+             : nothing
+         }"
+         tabindex="0"
+         @click=${(e: MouseEvent) =>
+           stackGroup
+             ? this.handleStackClick(stackGroup, e)
+             : this.handleFunctionClick(fn, e)}
+         @keydown=${(e: KeyboardEvent) =>
+           stackGroup ? this.handleStackKeyDown(stackGroup, e) : nothing}
+         style="opacity:${
+           stackGroup ? 1 : this.getFunctionOpacity(fn, links)
+         };color:${textColor}"
+         @mouseenter=${() =>
+           this.handleFunctionMouseEnter(
+             fn,
+             stackGroup ? 'stack' : 'function',
+             stackGroup
+           )}
          @mouseleave=${() => this.handleFunctionMouseLeave()}
+         @focusin=${(e: FocusEvent) =>
+           this.handleFunctionFocusIn(
+             fn,
+             stackGroup ? 'stack' : 'function',
+             e,
+             stackGroup
+           )}
+         @focusout=${(e: FocusEvent) => this.handleFunctionFocusOut(e)}
          @contextmenu=${(e: MouseEvent) =>
-           this.handleFunctionContextMenu(fn, e)}
-         tabindex="0">
+           stackGroup
+             ? this.handleStackContextMenu(stackGroup, e)
+             : this.handleFunctionContextMenu(fn, e)}>
         <rect
           x="${rectX}"
           y="${rectY}"
@@ -643,8 +1197,8 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
           id="${fn.name}"
         />
         <text
-          x="${rectX + 0.2}"
-          y="${centerY}"
+          x="${rectX + PADDING / 2}"
+          y="${rectY + ICON_SIZE / 2 + 0.08}"
           font-size="${ICON_SIZE}px"
           font-family="Material Symbols Outlined"
           dominant-baseline="central"
@@ -652,7 +1206,7 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
           fill="currentColor"
         >function</text>
         <text
-          x="${rectX + 1}"
+          x="${rectX + PADDING / 2 + ICON_WIDTH + SPACING}"
           y="${centerY}"
           font-size="${FONT_SIZE}px"
           font-family="Roboto, sans-serif"
@@ -660,20 +1214,324 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
           alignment-baseline="central"
           fill="currentColor"
         >${fn.name}</text>
-        <title>${fn.name}</title>
+        ${
+          stackGroup
+            ? svg`<path
+                class="function-stack-counter-background"
+                d="M ${counterLeft} ${counterTop}
+                   H ${counterRight - radius}
+                   Q ${counterRight} ${counterTop} ${counterRight} ${
+                counterTop + radius
+              }
+                   V ${counterBottom - radius}
+                   Q ${counterRight} ${counterBottom} ${
+                counterRight - radius
+              } ${counterBottom}
+                   H ${counterLeft} Z"
+                fill="${counterFill}"
+              ></path>
+              <text
+                class="function-stack-counter"
+                x="${(counterLeft + counterRight) / 2}"
+                y="${centerY}"
+                text-anchor="middle"
+                dominant-baseline="central"
+                alignment-baseline="central"
+                font-family="Roboto, sans-serif"
+                font-size="${FONT_SIZE * 0.85}px"
+                font-weight="700"
+                fill="var(--oscd-base3)"
+              >${counter}</text>`
+            : nothing
+        }
+        ${stackGroup ? nothing : svg`<title>${tooltip}</title>`}
+        ${LINK_SERVICES.map(service => {
+          const link = selfLinks.find(item => item.service === service);
+          if (!link || !this.isLinkVisible(link)) return nothing;
+          return this.renderSelfLinkBadge(fn, link, false, functionGeometry);
+        })}
       </g>`;
   }
 
+  private renderFunctionStack(group: FunctionData[], links: FunctionLink[]) {
+    const top = this.getStackTop(group);
+    const geometry = this.getCollapsedStackGeometry(group);
+    const selected = group.some(
+      fn =>
+        fn.element === this.selectedFunctionElement ||
+        fn.element === this.contextMenu?.element
+    );
+    const hover = this.getHoverTarget();
+    const hovered =
+      hover?.kind === 'stack' &&
+      !!hover.group &&
+      getFunctionStackKey(hover.group) === getFunctionStackKey(group);
+    const open = this.expandedStackKey === getFunctionStackKey(group);
+    let stroke = open ? 'var(--oscd-primary)' : 'currentColor';
+    if (selected || hovered) stroke = FUNCTION_DIAGRAM_HIGHLIGHT_COLOR;
+    let strokeWidth = open
+      ? this.FUNCTION_BOX.STROKE_WIDTH
+      : this.FUNCTION_BOX.NORMAL_STROKE_WIDTH;
+    if (hovered || selected)
+      strokeWidth = FUNCTION_DIAGRAM_HOVER_WIDTH_PX / this.gridSize;
+
+    const stackOpacity = Math.max(
+      ...group.map(fn => this.getFunctionOpacity(fn, links))
+    );
+    return svg`<g class="function-stack" style="opacity:${stackOpacity}">
+      ${group.slice(0, Math.min(group.length - 1, 2)).map((_, index, cards) => {
+        const offset = (cards.length - index) * 0.12;
+        return svg`<rect
+          class="function-stack-card"
+          x="${geometry.left + offset}"
+          y="${geometry.top - offset}"
+          width="${geometry.width - 2 * offset}"
+          height="${geometry.height}"
+          rx="${this.FUNCTION_BOX.BORDER_RADIUS}"
+          stroke="${stroke}"
+          stroke-width="${strokeWidth}"
+        ></rect>`;
+      })}
+      ${this.renderFunction(top, false, [], geometry, group, links)}
+    </g>`;
+  }
+
+  private renderStackTooltip() {
+    const hover = this.getHoverTarget();
+    if (hover?.kind !== 'stack' || !hover.group) return nothing;
+    const top = this.getStackTop(hover.group);
+    const names = [top, ...hover.group.filter(fn => fn !== top)].map(
+      fn => fn.name
+    );
+    const lines = [...names, 'Click to choose a function'];
+    const geometry = this.getCollapsedStackGeometry(hover.group);
+    const width =
+      Math.max(160, ...lines.map(line => line.length * 7 + 20)) / this.gridSize;
+    const height = (lines.length * 18 + 12) / this.gridSize;
+    const left = geometry.x - width / 2;
+    const topY = geometry.top - height - 8 / this.gridSize;
+    return svg`<g class="function-stack-tooltip" role="tooltip">
+      <rect x="${left}" y="${topY}" width="${width}" height="${height}" rx="${
+      4 / this.gridSize
+    }"></rect>
+      ${lines.map(
+        (line, index) =>
+          svg`<text class="${index === names.length ? 'instruction' : nothing}"
+            x="${left + 10 / this.gridSize}" y="${
+            topY + (17 + index * 18) / this.gridSize
+          }">${line}</text>`
+      )}
+    </g>`;
+  }
+
+  private renderExpandedStack(group: FunctionData[], links: FunctionLink[]) {
+    const layout = this.getExpandedStackLayout(group);
+    const closeX = layout.left + layout.width - 0.48;
+    const headerY = layout.top + layout.headerHeight / 2;
+    const nameX = layout.left + 0.78;
+
+    return svg`<g class="function-stack-list">
+      <defs>
+        ${group.map((fn, index) => {
+          const selfLinkCount = links.filter(
+            link =>
+              link.sourceFunction === fn.element &&
+              link.sinkFunction === fn.element
+          ).length;
+          const available = Math.max(
+            0,
+            layout.left + layout.width - nameX - 0.25 - selfLinkCount * 0.55
+          );
+          return svg`<clipPath id="function-stack-name-${index}">
+            <rect x="${nameX}" y="${layout.top}"
+              width="${available}" height="${layout.height}"></rect>
+          </clipPath>`;
+        })}
+      </defs>
+      <rect
+        class="function-stack-list-background"
+        x="${layout.left}"
+        y="${layout.top}"
+        width="${layout.width}"
+        height="${layout.height}"
+        rx="0.12"
+      ></rect>
+      <text
+        class="function-stack-list-title"
+        x="${layout.left + 0.3}"
+        y="${headerY}"
+        dominant-baseline="central"
+      >${group.length} functions</text>
+      <path class="function-stack-divider"
+        d="M ${layout.left} ${layout.top + layout.headerHeight}
+           H ${layout.left + layout.width}"></path>
+      <g
+        class="function-stack-close"
+        role="button"
+        tabindex="0"
+        aria-label="Close function list"
+        @click=${(e: MouseEvent) => {
+          e.stopPropagation();
+          this.expandedStackKey = undefined;
+        }}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          e.stopPropagation();
+          this.expandedStackKey = undefined;
+        }}
+      >
+        <rect
+          x="${closeX - 0.35}"
+          y="${headerY - 0.35}"
+          width="0.7"
+          height="0.7"
+          rx="0.08"
+        ></rect>
+        <text
+          x="${closeX}"
+          y="${headerY}"
+          text-anchor="middle"
+          dominant-baseline="central"
+          font-family="Material Symbols Outlined"
+        >close</text>
+      </g>
+      ${group.map((fn, index) => {
+        const geometry = this.getExpandedRowGeometry(group, fn);
+        const isSelected =
+          this.selectedFunctionElement === fn.element ||
+          this.contextMenu?.element === fn.element;
+        const hover = this.getHoverTarget();
+        const isHovered =
+          hover?.kind === 'row' && hover.fn.element === fn.element;
+        let borderPixels = isHovered ? 2 : 0;
+        if (isSelected) borderPixels = FUNCTION_DIAGRAM_SELECTED_WIDTH_PX;
+        const inset = borderPixels / (2 * this.gridSize);
+
+        return svg`<g
+          class="function-stack-row ${isSelected ? 'selected' : ''} ${
+          isHovered && !isSelected ? 'hovered' : ''
+        }"
+          role="button"
+          tabindex="0"
+          aria-label="${fn.name}"
+          @click=${(e: MouseEvent) => this.handleStackRowClick(fn, e)}
+          @keydown=${(e: KeyboardEvent) => this.handleStackRowKeyDown(fn, e)}
+          @mouseenter=${() => this.handleFunctionMouseEnter(fn, 'row')}
+          @mouseleave=${() => this.handleFunctionMouseLeave()}
+          @focusin=${(e: FocusEvent) =>
+            this.handleFunctionFocusIn(fn, 'row', e)}
+          @focusout=${(e: FocusEvent) => this.handleFunctionFocusOut(e)}
+          @contextmenu=${(e: MouseEvent) =>
+            this.handleFunctionContextMenu(fn, e)}
+        >
+          <rect
+            x="${layout.left + inset}"
+            y="${geometry.top + inset}"
+            width="${layout.width - 2 * inset}"
+            height="${layout.rowHeight - 2 * inset}"
+          ></rect>
+          ${
+            index > 0
+              ? svg`<path class="function-stack-divider"
+                  d="M ${layout.left} ${geometry.top}
+                     H ${layout.left + layout.width}"></path>`
+              : nothing
+          }
+          <text
+            class="function-stack-row-icon"
+            x="${layout.left + 0.25}"
+            y="${geometry.y}"
+            dominant-baseline="central"
+            font-family="Material Symbols Outlined"
+          >function</text>
+          <text
+            class="function-stack-row-name"
+            clip-path="url(#function-stack-name-${index})"
+            x="${nameX}"
+            y="${geometry.y}"
+            dominant-baseline="central"
+          >${fn.name}</text>
+        </g>`;
+      })}
+    </g>`;
+  }
+
+  private renderSelfLinkOverlays(links: FunctionLink[], stackLinks: boolean) {
+    return links
+      .filter(
+        link =>
+          link.sourceFunction === link.sinkFunction &&
+          link.sourceFunction !== this.placing &&
+          this.isLinkVisible(link)
+      )
+      .map(link => {
+        const fn = this.functions.find(
+          item => item.element === link.sourceFunction
+        );
+        if (!fn) return nothing;
+
+        const group = this.getFunctionGroup(fn);
+        if (group.length > 1 !== stackLinks) return nothing;
+        if (group.length > 1) {
+          if (this.expandedStackKey !== getFunctionStackKey(group))
+            return nothing;
+          return this.renderSelfLinkBadge(
+            fn,
+            link,
+            true,
+            this.getExpandedRowGeometry(group, fn),
+            true
+          );
+        }
+
+        return this.renderSelfLinkBadge(
+          fn,
+          link,
+          true,
+          this.getFunctionChipGeometry(fn)
+        );
+      });
+  }
+
   render() {
-    const functionLinks = this.getFunctionLinks().filter(
-      link =>
-        this.showLinks ||
-        link.sourceFunction === this.hoveredFunction ||
-        link.sinkFunction === this.hoveredFunction
+    const allFunctionLinks = this.getFunctionLinks();
+    const functionLinks = allFunctionLinks.filter(link =>
+      this.isLinkVisible(link)
     );
     const selectedLink = this.getSelectedLink(functionLinks);
     const placingFn = this.functions.find(fn => fn.element === this.placing);
     const { width, height } = this.getSvgDimensions();
+    const orderedGroups = [...this.functionGroups].sort(
+      (a, b) =>
+        this.functions.findIndex(fn => fn.element === a[a.length - 1].element) -
+        this.functions.findIndex(fn => fn.element === b[b.length - 1].element)
+    );
+    const renderedFunctions = orderedGroups.map(group => {
+      if (group.length > 1)
+        return this.renderFunctionStack(group, allFunctionLinks);
+
+      const fn = group[0];
+      return this.renderFunction(
+        fn,
+        false,
+        allFunctionLinks.filter(
+          link =>
+            link.sourceFunction === fn.element &&
+            link.sinkFunction === fn.element
+        ),
+        this.getFunctionChipGeometry(fn),
+        undefined,
+        allFunctionLinks
+      );
+    });
+    const expandedStacks = orderedGroups
+      .filter(
+        group =>
+          group.length > 1 &&
+          this.expandedStackKey === getFunctionStackKey(group)
+      )
+      .map(group => this.renderExpandedStack(group, allFunctionLinks));
 
     let coordinates = html``;
     let hideCoordinateTooltip = true;
@@ -764,9 +1622,116 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
           >
             <style>
               @import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200');
+              svg {
+                overflow: visible;
+                color: var(--oscd-base03);
+              }
               .function {
                 cursor: pointer;
                 pointer-events: ${this.disabled ? 'none' : 'all'};
+              }
+              .function-stack {
+                color: light-dark(var(--oscd-base03), var(--oscd-base3));
+              }
+              .function-stack-card {
+                fill: white;
+              }
+              .function-stack-tooltip {
+                pointer-events: none;
+              }
+              .function-stack-tooltip rect {
+                fill: var(--oscd-base03);
+                stroke: none;
+              }
+              .function-stack-tooltip text {
+                fill: var(--oscd-base3);
+                font: ${12 / this.gridSize}px Roboto, sans-serif;
+              }
+              .function-stack-tooltip text.instruction {
+                fill: color-mix(
+                  in srgb,
+                  var(--oscd-base3) 75%,
+                  var(--oscd-base03)
+                );
+                font-size: ${10 / this.gridSize}px;
+              }
+              .function-stack-list {
+                pointer-events: ${this.disabled ? 'none' : 'all'};
+              }
+              .function-stack-list-background {
+                fill: var(--oscd-base3);
+                stroke: var(--oscd-primary);
+                stroke-width: 0.04;
+                filter: drop-shadow(
+                  0.08px 0.08px 0.08px
+                    color-mix(in srgb, var(--oscd-base03) 33%, transparent)
+                );
+              }
+              .function-stack-list-title {
+                font: 500 0.45px Roboto, sans-serif;
+                fill: var(--oscd-base01);
+              }
+              .function-stack-divider {
+                fill: none;
+                stroke: var(--oscd-primary);
+                stroke-width: 0.02;
+                pointer-events: none;
+              }
+              .function-stack-close {
+                cursor: pointer;
+                fill: var(--oscd-base01);
+              }
+              .function-stack-close:focus {
+                outline: none;
+              }
+              .function-stack-close rect {
+                fill: transparent;
+              }
+              .function-stack-close:focus-visible rect {
+                stroke: ${FUNCTION_DIAGRAM_HIGHLIGHT_COLOR};
+                stroke-width: ${FUNCTION_DIAGRAM_HOVER_WIDTH_PX /
+                this.gridSize};
+              }
+              .function-stack-close text {
+                font-size: 0.48px;
+                pointer-events: none;
+              }
+              .function-stack-row {
+                cursor: pointer;
+              }
+              .function-stack-row:focus {
+                outline: none;
+              }
+              .function-stack-row rect {
+                fill: transparent;
+                stroke: none;
+              }
+              .function-stack-row.selected rect {
+                fill: ${STACK_SELECTED_FILL};
+                stroke: ${FUNCTION_DIAGRAM_HIGHLIGHT_COLOR};
+                stroke-width: ${FUNCTION_DIAGRAM_SELECTED_WIDTH_PX /
+                this.gridSize};
+              }
+              .function-stack-row.hovered rect {
+                fill: var(--oscd-base3);
+                stroke: ${FUNCTION_DIAGRAM_HIGHLIGHT_COLOR};
+                stroke-width: ${2 / this.gridSize};
+              }
+              .function-stack-row text {
+                fill: currentColor;
+                pointer-events: none;
+                user-select: none;
+              }
+              .function-stack-row-name {
+                font: 500 0.55px Roboto, sans-serif;
+              }
+              .function-stack-row-icon {
+                font-size: 0.45px;
+              }
+              .diagram-background {
+                pointer-events: ${this.expandedStackKey && !this.disabled
+                  ? 'all'
+                  : 'none'};
               }
               .function.placing {
                 cursor: move;
@@ -812,6 +1777,33 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
                 opacity: 1;
                 stroke-width: 0.12;
               }
+              .self-link {
+                cursor: pointer;
+              }
+              .self-link-overlay {
+                pointer-events: ${this.disabled ? 'none' : 'all'};
+              }
+              .self-link-overlay.source-blocked {
+                opacity: 0.45;
+              }
+              .self-link text {
+                user-select: none;
+                pointer-events: none;
+              }
+              .self-link:focus {
+                outline: none;
+              }
+              .self-link-focus {
+                display: none;
+                pointer-events: none;
+              }
+              .self-link:focus-visible .self-link-focus,
+              .self-link.keyboard-focused .self-link-focus {
+                display: inline;
+              }
+              .self-link.selected .self-link-indicator {
+                stroke-width: 0.1;
+              }
             </style>
             <defs>
               ${Object.entries(LINK_SERVICE_COLORS).map(
@@ -821,8 +1813,8 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
                     viewBox="0 0 10 10"
                     refX="9"
                     refY="5"
-                    markerWidth="6"
-                    markerHeight="6"
+                    markerWidth="4"
+                    markerHeight="4"
                     orient="auto-start-reverse"
                   >
                     <path d="M 0 0 L 10 5 L 0 10 z" fill="${color}"></path>
@@ -830,11 +1822,36 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
                 `
               )}
             </defs>
-            <rect width="100%" height="100%" fill="white" fill-opacity="0" />
+            <rect
+              class="diagram-background"
+              width="100%"
+              height="100%"
+              fill="transparent"
+              @click=${this.handleCanvasClick}
+              @keydown=${(e: KeyboardEvent) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  this.expandedStackKey = undefined;
+                }
+              }}
+            />
             ${gridPattern} ${placingTarget}
             ${functionLinks.map(link => this.renderFunctionLink(link))}
-            ${this.functions.map(fn => this.renderFunction(fn))}
-            ${placingFn ? this.renderFunction(placingFn, true) : nothing}
+            ${renderedFunctions}
+            ${placingFn
+              ? this.renderFunction(
+                  placingFn,
+                  true,
+                  [],
+                  undefined,
+                  undefined,
+                  allFunctionLinks
+                )
+              : nothing}
+            ${this.renderSelfLinkOverlays(allFunctionLinks, false)}
+            ${expandedStacks}
+            ${this.renderSelfLinkOverlays(allFunctionLinks, true)}
+            ${this.renderStackTooltip()}
           </svg>
           ${coordinateTooltip}
         </div>
@@ -876,6 +1893,7 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
 
   static styles = css`
     :host {
+      color-scheme: light dark;
       position: absolute;
       top: 0;
       left: 0;

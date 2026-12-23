@@ -54,6 +54,9 @@ import type { LNodeSelectionContext } from './components/functions-layer/functio
 import {
   PSR_TAGS,
   PSR_HIGHLIGHT_STYLE,
+  FUNCTION_DIAGRAM_HOVER_WIDTH_PX,
+  FUNCTION_DIAGRAM_SELECTED_WIDTH_PX,
+  FUNCTION_DIAGRAM_HIGHLIGHT_COLOR,
   SELECTED_PSR_HIGHLIGHT_STYLE,
   type HighlightStyle,
 } from './const.js';
@@ -128,6 +131,9 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
   functionHoverHighlight: { id: string; style: HighlightStyle }[] = [];
 
   @state()
+  functionSelectionHighlight: { id: string; style: HighlightStyle }[] = [];
+
+  @state()
   highlightBeforeAddingFunction: {
     id: string;
     style: HighlightStyle;
@@ -135,6 +141,18 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
 
   @state()
   private hoveredSubstation?: Element;
+
+  @state()
+  private selectedFunctionSubstation?: Element;
+
+  @state()
+  private contextFunctionSubstation?: Element;
+
+  private hoveredFunctionParent: Element | null = null;
+
+  private selectedFunctionParent: Element | null = null;
+
+  private contextFunctionParent: Element | null = null;
 
   @state()
   selectedElement?: Element;
@@ -224,13 +242,7 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
     this.functionsInAction = false;
   };
 
-  handleFunctionHover = (funcElement: Element | null) => {
-    if (!funcElement) {
-      this.functionHoverHighlight = [];
-      this.hoveredSubstation = undefined;
-      return;
-    }
-
+  private resolveFunctionParent = (funcElement: Element): Element | null => {
     // If the Function has a PowerSystemRelation Private, resolve the referenced
     // element and highlight that instead of the DOM parent.
     const psrRelationEl = funcElement.getElementsByTagNameNS(
@@ -238,29 +250,87 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
       'PowerSystemRelation'
     )[0];
     const relation = psrRelationEl?.getAttribute('relation');
-    const target = relation
+    return relation
       ? this.getElementFromProcessPath(relation)
       : funcElement.parentElement;
+  };
 
-    if (!target) {
-      this.functionHoverHighlight = [];
-      this.hoveredSubstation = undefined;
-      return;
-    }
-
-    if (target.tagName === 'Substation') {
-      this.functionHoverHighlight = [];
-      this.hoveredSubstation = target;
-      return;
-    }
-
-    this.hoveredSubstation = undefined;
-    this.functionHoverHighlight = [
+  private functionParentHighlight(target: Element | null, selected: boolean) {
+    if (!target || target.tagName === 'Substation') return [];
+    const bayOpacity = selected ? 0.07 : 0.04;
+    const equipmentOpacity = selected ? 0.2 : 0.1;
+    const hoverWidth =
+      target.tagName === 'Bay' || this.eqFunctionHostTags.has(target.tagName)
+        ? FUNCTION_DIAGRAM_HOVER_WIDTH_PX
+        : 3;
+    return [
       {
         id: identity(target).toString(),
-        style: SELECTED_PSR_HIGHLIGHT_STYLE,
+        style: {
+          stroke: FUNCTION_DIAGRAM_HIGHLIGHT_COLOR,
+          strokeWidth:
+            (selected ? FUNCTION_DIAGRAM_SELECTED_WIDTH_PX : hoverWidth) /
+            this.gridSize,
+          fill: FUNCTION_DIAGRAM_HIGHLIGHT_COLOR,
+          fillOpacity: target.tagName === 'Bay' ? bayOpacity : equipmentOpacity,
+        },
       },
     ];
+  }
+
+  private refreshFunctionHighlights() {
+    this.functionSelectionHighlight = [
+      ...this.functionParentHighlight(this.selectedFunctionParent, true),
+      ...this.functionParentHighlight(
+        this.contextFunctionParent === this.selectedFunctionParent
+          ? null
+          : this.contextFunctionParent,
+        true
+      ),
+    ];
+    this.functionHoverHighlight = this.functionParentHighlight(
+      this.hoveredFunctionParent === this.selectedFunctionParent ||
+        this.hoveredFunctionParent === this.contextFunctionParent
+        ? null
+        : this.hoveredFunctionParent,
+      false
+    );
+    this.selectedFunctionSubstation =
+      this.selectedFunctionParent?.tagName === 'Substation'
+        ? this.selectedFunctionParent
+        : undefined;
+    this.contextFunctionSubstation =
+      this.contextFunctionParent?.tagName === 'Substation' &&
+      this.contextFunctionParent !== this.selectedFunctionParent
+        ? this.contextFunctionParent
+        : undefined;
+    this.hoveredSubstation =
+      this.hoveredFunctionParent?.tagName === 'Substation' &&
+      this.hoveredFunctionParent !== this.selectedFunctionParent &&
+      this.hoveredFunctionParent !== this.contextFunctionParent
+        ? this.hoveredFunctionParent
+        : undefined;
+  }
+
+  handleFunctionHover = (funcElement: Element | null) => {
+    this.hoveredFunctionParent = funcElement
+      ? this.resolveFunctionParent(funcElement)
+      : null;
+    this.refreshFunctionHighlights();
+  };
+
+  private handleFunctionSelection = (funcElement: Element | null) => {
+    this.selectedFunctionParent = funcElement
+      ? this.resolveFunctionParent(funcElement)
+      : null;
+    this.refreshFunctionHighlights();
+  };
+
+  private handleFunctionContext = (funcElement: Element | null) => {
+    this.contextFunctionParent = funcElement
+      ? this.resolveFunctionParent(funcElement)
+      : null;
+    this.refreshFunctionHighlights();
   };
 
   private handleCreateFunctionLink = (context: LNodeSelectionContext) => {
@@ -385,6 +455,18 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
 
   updated(changedProperties: Map<PropertyKey, unknown>) {
     if (
+      (changedProperties.has('showFunctions') && !this.showFunctions) ||
+      changedProperties.has('doc')
+    ) {
+      this.hoveredFunctionParent = null;
+      this.selectedFunctionParent = null;
+      this.contextFunctionParent = null;
+      this.refreshFunctionHighlights();
+    } else if (changedProperties.has('gridSize')) {
+      this.refreshFunctionHighlights();
+    }
+
+    if (
       changedProperties.has('doc') ||
       changedProperties.has('gridSize') ||
       changedProperties.has('editCount') ||
@@ -396,6 +478,7 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
     if (
       changedProperties.has('highlight') ||
       changedProperties.has('functionHoverHighlight') ||
+      changedProperties.has('functionSelectionHighlight') ||
       changedProperties.has('selectedElement') ||
       changedProperties.has('addingFunction') ||
       changedProperties.has('editCount')
@@ -451,6 +534,7 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
     const shouldHighlight =
       this.addingFunction ||
       this.functionHoverHighlight.length > 0 ||
+      this.functionSelectionHighlight.length > 0 ||
       selectedBusbar;
 
     clearBusbarHighlights(this.sldEditor);
@@ -459,7 +543,11 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
       return;
     }
 
-    const allHighlights = [...this.highlight, ...this.functionHoverHighlight];
+    const allHighlights = [
+      ...this.functionSelectionHighlight,
+      ...this.functionHoverHighlight,
+      ...this.highlight,
+    ];
     if (allHighlights.length === 0) return;
 
     const busbars = Array.from(this.doc.querySelectorAll('Bay')).filter(
@@ -470,13 +558,12 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
 
     if (busbars.length === 0) return;
 
-    // Get the highlight style from the first matching busbar, or use default
-    const highlightStyle =
-      allHighlights.find(h =>
-        busbars.some(bb => identity(bb).toString() === h.id)
-      )?.style ?? PSR_HIGHLIGHT_STYLE;
-
-    highlightBusbars(this.sldEditor, busbars, highlightStyle);
+    busbars.forEach(busbar => {
+      const style =
+        allHighlights.find(h => identity(busbar).toString() === h.id)?.style ??
+        PSR_HIGHLIGHT_STYLE;
+      highlightBusbars(this.sldEditor!, [busbar], style);
+    });
   }
 
   zoomIn() {
@@ -756,16 +843,27 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
       );
     }
 
-    if (this.hoveredSubstation) {
-      const i = substations.indexOf(this.hoveredSubstation);
+    [
+      this.hoveredSubstation,
+      this.selectedFunctionSubstation,
+      this.contextFunctionSubstation,
+    ].forEach((substation, index) => {
+      if (!substation) return;
+      const i = substations.indexOf(substation);
       const b = this.sldBounds[i];
       const style = b
-        ? `top:${b.top}px;left:${b.left}px;width:${b.width}px;height:${b.height}px;z-index:1;background:color-mix(in oklab, var(--bay-template-internal-violet) 50%, transparent);`
+        ? `top:${b.top}px;left:${b.left}px;width:${b.width}px;height:${
+            b.height
+          }px;z-index:1;border-width:${
+            index ? 4 : 3
+          }px;background:color-mix(in srgb, var(--oscd-violet) ${
+            index ? 20 : 10
+          }%, transparent);`
         : 'inset:0';
       result.push(
         html`<div class="substation-highlight" style="${style}"></div>`
       );
-    }
+    });
 
     return result;
   }
@@ -957,7 +1055,11 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
               .showLabels=${this.showLabels}
               .validateSubstationResize=${validateSubstationResize}
               .disabled=${this.addingFunction || this.showFunctions}
-              .highlight=${[...this.highlight, ...this.functionHoverHighlight]}
+              .highlight=${[
+                ...this.functionSelectionHighlight,
+                ...this.functionHoverHighlight,
+                ...this.highlight,
+              ]}
               .selectable=${this.addingFunction
                 ? this.highlight.map(h => h.id)
                 : []}
@@ -980,6 +1082,9 @@ export default class BayTemplatePlugin extends ScopedElementsMixin(LitElement) {
                     .onStartPlaceFunction=${this.handleStartPlaceFunction}
                     .onDonePlaceFunction=${this.handleDonePlaceFunction}
                     .onHoverFunction=${this.handleFunctionHover}
+                    .onSelectFunction=${this.handleFunctionSelection}
+                    .onContextMenuFunction=${this.handleFunctionContext}
+                    .resolveFunctionParent=${this.resolveFunctionParent}
                     .onCreateFunctionLink=${this.handleCreateFunctionLink}
                     .onCancelCreateFunctionLink=${this.resetLinkingState}
                     .onSelectSourceFunction=${this.handleSelectSourceFunction}
