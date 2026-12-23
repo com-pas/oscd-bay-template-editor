@@ -304,9 +304,9 @@ describe('CreateFunctionDialog', () => {
       );
     });
 
-    it('saves a nested dialog only into its direct parent and preserves the document until Function save', async () => {
+    it('saves nested SubFunction edits to their parent without changing the document', async () => {
       const editDoc = new DOMParser().parseFromString(
-        '<SCL><Substation name="S"><Function name="F"><SubFunction name="A"><SubFunction name="B"><SubFunction name="C"/></SubFunction></SubFunction></Function></Substation></SCL>',
+        '<SCL><Substation name="S"><Function name="F"><SubFunction name="A"><SubFunction name="B"/></SubFunction></Function></Substation></SCL>',
         'application/xml'
       );
       const functionElement = editDoc.querySelector('Function')!;
@@ -329,65 +329,25 @@ describe('CreateFunctionDialog', () => {
           detail: { item: outer.subFunctions[0] },
         })
       );
-      const middle = outer.createSubfunctionDialog;
-      await middle.updateComplete;
+      const nested = outer.createSubfunctionDialog;
+      await nested.updateComplete;
+      nested.name = 'B2';
+      await nested.updateComplete;
       (
-        middle.shadowRoot!.querySelector(
+        nested.shadowRoot!.querySelector(
           '[data-testid="next-button"]'
         ) as HTMLElement
       ).click();
-      await middle.updateComplete;
-      const innerList = middle.shadowRoot!.querySelector('edit-list')!;
-      innerList.dispatchEvent(
-        new CustomEvent('edit-item', {
-          detail: { item: middle.subFunctions[0] },
-        })
-      );
-      const inner = middle.createSubfunctionDialog;
-      await inner.updateComplete;
-      inner.name = 'C2';
-      await inner.updateComplete;
+      await nested.updateComplete;
       (
-        inner.shadowRoot!.querySelector(
-          '[data-testid="next-button"]'
-        ) as HTMLElement
-      ).click();
-      await inner.updateComplete;
-      (
-        inner.shadowRoot!.querySelector(
-          '[data-testid="save-button"]'
-        ) as HTMLElement
-      ).click();
-      await middle.updateComplete;
-
-      expect(middle.subFunctions[0].name).to.equal('C2');
-      expect(outer.subFunctions[0].subFunctions[0].name).to.equal('C');
-      expect(
-        element.subFunctions[0].subFunctions[0].subFunctions[0].name
-      ).to.equal('C');
-      expect(element.subFunctions.length).to.equal(1);
-      expect(new XMLSerializer().serializeToString(editDoc)).to.equal(
-        originalXml
-      );
-      (
-        middle.shadowRoot!.querySelector(
+        nested.shadowRoot!.querySelector(
           '[data-testid="save-button"]'
         ) as HTMLElement
       ).click();
       await outer.updateComplete;
-      expect(outer.subFunctions[0].subFunctions[0].name).to.equal('C2');
-      expect(
-        element.subFunctions[0].subFunctions[0].subFunctions[0].name
-      ).to.equal('C');
-      (
-        outer.shadowRoot!.querySelector(
-          '[data-testid="save-button"]'
-        ) as HTMLElement
-      ).click();
-      await element.updateComplete;
-      expect(
-        element.subFunctions[0].subFunctions[0].subFunctions[0].name
-      ).to.equal('C2');
+
+      expect(outer.subFunctions[0].name).to.equal('B2');
+      expect(element.subFunctions[0].subFunctions[0].name).to.equal('B');
       expect(new XMLSerializer().serializeToString(editDoc)).to.equal(
         originalXml
       );

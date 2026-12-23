@@ -431,7 +431,7 @@ export class FunctionContentPanel extends ScopedElementsMixin(LitElement) {
       letter-spacing: 0.08em;
       text-transform: uppercase;
       color: var(--md-sys-color-on-surface-variant, #49454f);
-      padding: 0.5rem 0 0.25rem; /* was: 0.5rem 0 0.125rem */
+      padding: 0.5rem 0 0.25rem;
     }
 
     .subfunction-tree + .section-label {
@@ -466,6 +466,16 @@ export class FunctionContentPanel extends ScopedElementsMixin(LitElement) {
     .subfunction-heading,
     .subfunction {
       min-width: 0;
+    }
+
+    .subfunction-heading {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .subfunction-content > .subfunction:first-child {
+      margin-top: 6px;
     }
 
     .subfunction {
@@ -553,7 +563,7 @@ export class FunctionContentPanel extends ScopedElementsMixin(LitElement) {
     .lnode-headline {
       display: flex;
       justify-content: space-between;
-      align-items: center; /* new */
+      align-items: center;
     }
 
     .lnode-icons {

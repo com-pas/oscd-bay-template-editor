@@ -113,46 +113,71 @@ describe('Bay Template Editor Plugin', () => {
       expect(subFnElements[1].getAttribute('name')).to.equal('Sub2');
     });
 
-    for (const isEq of [false, true]) {
-      it(`creates three nested ${
-        isEq ? 'EqSubFunctions' : 'SubFunctions'
-      } with LNodes first`, () => {
-        const doc = setupElementWithDoc(docWithBay);
-        const bay = doc.querySelector('Bay')!;
-        const parent = isEq ? doc.createElement('ConductingEquipment') : bay;
-        if (isEq) bay.appendChild(parent);
-        const lnodeType = doc.createElement('LNodeType');
-        lnodeType.setAttribute('id', 'T');
-        lnodeType.setAttribute('lnClass', 'XCBR');
-        const node = (
-          name: string,
-          subFunctions: SubFunctionData[]
-        ): SubFunctionData => ({
-          id: name,
-          name,
-          description: null,
-          type: null,
-          lnodes: [lnodeType],
-          subFunctions,
-        });
-        const { fn } = triggerAndCapture(parent, 'F', [
-          node('A', [node('B', [node('C', [])])]),
-        ]);
-        const tag = isEq ? 'EqSubFunction' : 'SubFunction';
-        let current = fn.querySelector(`:scope > ${tag}`)!;
-        for (const name of ['A', 'B', 'C']) {
-          expect(current.tagName).to.equal(tag);
-          expect(current.getAttribute('name')).to.equal(name);
-          expect(
-            Array.from(current.children).map(child => child.tagName)
-          ).to.deep.equal(name === 'C' ? ['LNode'] : ['LNode', tag]);
-          expect(current.firstElementChild?.getAttribute('lnType')).to.equal(
-            'T'
-          );
-          current = current.lastElementChild!;
-        }
+    it('creates three nested SubFunctions with LNodes first', () => {
+      const doc = setupElementWithDoc(docWithBay);
+      const bay = doc.querySelector('Bay')!;
+      const lnodeType = doc.createElement('LNodeType');
+      lnodeType.setAttribute('id', 'T');
+      lnodeType.setAttribute('lnClass', 'XCBR');
+      const node = (
+        name: string,
+        subFunctions: SubFunctionData[]
+      ): SubFunctionData => ({
+        id: name,
+        name,
+        description: null,
+        type: null,
+        lnodes: [lnodeType],
+        subFunctions,
       });
-    }
+      const { fn } = triggerAndCapture(bay, 'F', [
+        node('A', [node('B', [node('C', [])])]),
+      ]);
+      let current = fn.querySelector(':scope > SubFunction')!;
+      for (const name of ['A', 'B', 'C']) {
+        expect(current.tagName).to.equal('SubFunction');
+        expect(current.getAttribute('name')).to.equal(name);
+        expect(
+          Array.from(current.children).map(child => child.tagName)
+        ).to.deep.equal(name === 'C' ? ['LNode'] : ['LNode', 'SubFunction']);
+        expect(current.firstElementChild?.getAttribute('lnType')).to.equal('T');
+        current = current.lastElementChild!;
+      }
+    });
+
+    it('creates three nested EqSubFunctions with LNodes first', () => {
+      const doc = setupElementWithDoc(docWithBay);
+      const bay = doc.querySelector('Bay')!;
+      const equipment = doc.createElement('ConductingEquipment');
+      bay.appendChild(equipment);
+      const lnodeType = doc.createElement('LNodeType');
+      lnodeType.setAttribute('id', 'T');
+      lnodeType.setAttribute('lnClass', 'XCBR');
+      const node = (
+        name: string,
+        subFunctions: SubFunctionData[]
+      ): SubFunctionData => ({
+        id: name,
+        name,
+        description: null,
+        type: null,
+        lnodes: [lnodeType],
+        subFunctions,
+      });
+      const { fn } = triggerAndCapture(equipment, 'F', [
+        node('A', [node('B', [node('C', [])])]),
+      ]);
+      let current = fn.querySelector(':scope > EqSubFunction')!;
+      for (const name of ['A', 'B', 'C']) {
+        expect(current.tagName).to.equal('EqSubFunction');
+        expect(current.getAttribute('name')).to.equal(name);
+        expect(
+          Array.from(current.children).map(child => child.tagName)
+        ).to.deep.equal(name === 'C' ? ['LNode'] : ['LNode', 'EqSubFunction']);
+        expect(current.firstElementChild?.getAttribute('lnType')).to.equal('T');
+        current = current.lastElementChild!;
+      }
+    });
 
     it('adds Function and LNodes to Bay', async () => {
       const doc = setupElementWithDoc(docWithBay);
