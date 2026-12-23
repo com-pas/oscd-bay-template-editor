@@ -32,7 +32,11 @@ import {
   FunctionLinkOverview,
   type FunctionLinkOverviewSaveDetail,
 } from './function-link-overview.js';
-import { groupFunctionsByPosition } from './function-stacks.js';
+import {
+  groupFunctionsByPosition,
+  getExpandedStackLayout,
+  getExpandedRowGeometry,
+} from './function-stacks.js';
 import {
   LINK_SERVICE_COLORS,
   FUNCTION_DIAGRAM_HOVER_WIDTH_PX,
@@ -249,11 +253,12 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
   updated(changedProperties: Map<string, any>) {
     super.updated(changedProperties);
 
-    if (changedProperties.has('selectedFunctionElement'))
+    if (changedProperties.has('selectedFunctionElement')) {
       this.onSelectFunction?.(this.selectedFunctionElement ?? null);
-    if (changedProperties.has('contextMenu'))
+    }
+    if (changedProperties.has('contextMenu')) {
       this.onContextMenuFunction?.(this.contextMenu?.element ?? null);
-
+    }
     if (
       changedProperties.has('doc') ||
       changedProperties.has('substation') ||
@@ -384,13 +389,9 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
     return result;
   }
 
-  private getFunctionGroups(): FunctionData[][] {
-    return this.functionGroups;
-  }
-
   private getFunctionGroup(fn: FunctionData): FunctionData[] {
     return (
-      this.getFunctionGroups().find(group =>
+      this.functionGroups.find(group =>
         group.some(item => item.element === fn.element)
       ) ?? [fn]
     );
@@ -405,56 +406,26 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
 
   private getExpandedStackLayout(group: FunctionData[]) {
     const { width, height } = this.getSvgDimensions();
-    const rowHeight = 1.15;
-    const headerHeight = 1;
-    const panelHeight = headerHeight + group.length * rowHeight;
-    const panelWidth = 5.4;
-    const { y } = group[0];
-    const stack = this.getCollapsedStackGeometry(group);
     const hostWidth = this.getBoundingClientRect().width;
     const visibleLeft = Math.max(0, -this.sldOffsetLeft / this.gridSize);
     const visibleRight = hostWidth
       ? Math.min(width, (hostWidth - this.sldOffsetLeft) / this.gridSize)
       : width;
-    const left =
-      visibleRight - stack.right >= stack.left - visibleLeft
-        ? stack.right + 0.35
-        : stack.left - panelWidth - 0.35;
-    const top = Math.max(
-      0,
-      Math.min(y - panelHeight / 2, height - panelHeight)
+    return getExpandedStackLayout(
+      this.getCollapsedStackGeometry(group),
+      group.length,
+      { height, visibleLeft, visibleRight }
     );
-
-    return {
-      left,
-      top,
-      width: panelWidth,
-      height: panelHeight,
-      headerHeight,
-      rowHeight,
-    };
   }
 
   private getExpandedRowGeometry(
     group: FunctionData[],
     fn: FunctionData
   ): FunctionBoxGeometry {
-    const layout = this.getExpandedStackLayout(group);
-    const index = group.indexOf(fn);
-    const x = layout.left + layout.width / 2;
-    const y =
-      layout.top + layout.headerHeight + (index + 0.5) * layout.rowHeight;
-
-    return {
-      x,
-      y,
-      width: layout.width,
-      height: layout.rowHeight,
-      left: layout.left,
-      right: layout.left + layout.width,
-      top: y - layout.rowHeight / 2,
-      bottom: y + layout.rowHeight / 2,
-    };
+    return getExpandedRowGeometry(
+      this.getExpandedStackLayout(group),
+      group.indexOf(fn)
+    );
   }
 
   private getSvgDimensions(): { width: number; height: number } {
@@ -592,11 +563,6 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
     this.selectedFunctionElement = fn.element;
   }
 
-  private handleStackRowContextMenu(fn: FunctionData, e: MouseEvent) {
-    this.selectedFunctionElement = fn.element;
-    this.handleFunctionContextMenu(fn, e);
-  }
-
   private handleFunctionContextMenu(fn: FunctionData, e: MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
@@ -628,7 +594,10 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
     if (!el) return;
     const fn = this.functions.find(f => f.element === el);
     if (!fn) return;
-    this.startPlacingFunction(fn);
+    if (this.getFunctionGroup(fn).length > 1)
+      this.onStartPlaceFunction?.(fn.element, [0, 0]);
+    else this.startPlacingFunction(fn);
+    this.expandedStackKey = undefined;
     this.closeContextMenu();
   }
 
@@ -1454,7 +1423,7 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
             this.handleFunctionFocusIn(fn, 'row', e)}
           @focusout=${(e: FocusEvent) => this.handleFunctionFocusOut(e)}
           @contextmenu=${(e: MouseEvent) =>
-            this.handleStackRowContextMenu(fn, e)}
+            this.handleFunctionContextMenu(fn, e)}
         >
           <rect
             x="${layout.left + inset}"
@@ -1533,7 +1502,7 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
     const selectedLink = this.getSelectedLink(functionLinks);
     const placingFn = this.functions.find(fn => fn.element === this.placing);
     const { width, height } = this.getSvgDimensions();
-    const orderedGroups = [...this.getFunctionGroups()].sort(
+    const orderedGroups = [...this.functionGroups].sort(
       (a, b) =>
         this.functions.findIndex(fn => fn.element === a[a.length - 1].element) -
         this.functions.findIndex(fn => fn.element === b[b.length - 1].element)
@@ -1924,6 +1893,7 @@ export class FunctionsLayer extends ScopedElementsMixin(LitElement) {
 
   static styles = css`
     :host {
+      color-scheme: light dark;
       position: absolute;
       top: 0;
       left: 0;
