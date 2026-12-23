@@ -94,7 +94,6 @@ export declare class FunctionsLayer extends FunctionsLayer_base {
     private handleStackContextMenu;
     private handleStackRowClick;
     private handleStackRowKeyDown;
-    private handleStackRowContextMenu;
     private handleFunctionContextMenu;
     private closeContextMenu;
     private startPlacingFunction;
