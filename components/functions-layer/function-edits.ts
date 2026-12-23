@@ -22,12 +22,6 @@ interface Removals {
   sourceRefEdits: EditV2[];
 }
 
-interface PathRenames {
-  oldFunctionPath: string;
-  newFunctionPath: string;
-  subFunctionRenames: Map<string, string>;
-}
-
 function subFunctionTagOf(functionElement: Element): string {
   return functionElement.tagName === 'EqFunction'
     ? 'EqSubFunction'
@@ -65,6 +59,9 @@ export function createSubFunctionElement(
     .forEach(lNodeType =>
       element.appendChild(createLNodeFromType(doc, lNodeType))
     );
+  subFunction.subFunctions.forEach(child =>
+    element.appendChild(createSubFunctionElement(doc, tag, child))
+  );
   return element;
 }
 
@@ -91,18 +88,24 @@ function collectRemovals({
   subFunctions,
   functionElement,
 }: UpdateFunctionData): Removals {
-  const keptSubFunctions = new Set(subFunctions.map(sf => sf.element));
-  const deletedSubFunctions = getChildrenByTagName(
-    functionElement,
-    subFunctionTagOf(functionElement)
-  ).filter(subFunction => !keptSubFunctions.has(subFunction));
-
-  const removedLNodes = [
-    ...removedLNodesOf(functionElement, lnodes),
-    ...subFunctions.flatMap(sf =>
-      sf.element ? removedLNodesOf(sf.element, sf.lnodes) : []
-    ),
-  ];
+  const removedLNodes: Element[] = [];
+  const deletedSubFunctions: Element[] = [];
+  const tag = subFunctionTagOf(functionElement);
+  const visit = (
+    parent: Element,
+    keptLNodes: Element[],
+    children: SubFunctionData[]
+  ) => {
+    removedLNodes.push(...removedLNodesOf(parent, keptLNodes));
+    const kept = new Set(children.map(sf => sf.element));
+    deletedSubFunctions.push(
+      ...getChildrenByTagName(parent, tag).filter(sf => !kept.has(sf))
+    );
+    children.forEach(sf => {
+      if (sf.element) visit(sf.element, sf.lnodes, sf.subFunctions);
+    });
+  };
+  visit(functionElement, lnodes, subFunctions);
   const elements = [...removedLNodes, ...deletedSubFunctions];
 
   const sourceRefEdits = buildRemoveSourceRefsToLNodesEdits(
@@ -122,32 +125,39 @@ function collectPathRenames({
   name,
   subFunctions,
   functionElement,
-}: UpdateFunctionData): PathRenames {
+}: UpdateFunctionData): Map<string, string> {
   const oldFunctionPath = getProcessPath(functionElement);
   const newFunctionPath = `${oldFunctionPath.slice(
     0,
     oldFunctionPath.lastIndexOf('/') + 1
   )}${name}`;
 
-  const subFunctionRenames = new Map<string, string>();
-  subFunctions.forEach(({ element, name: newName }) => {
-    if (!element) return;
-    const oldName = element.getAttribute('name') ?? '';
-    if (oldName !== newName) subFunctionRenames.set(oldName, newName);
-  });
-
-  return { oldFunctionPath, newFunctionPath, subFunctionRenames };
+  const paths = new Map<string, string>([[oldFunctionPath, newFunctionPath]]);
+  const visit = (
+    children: SubFunctionData[],
+    oldParent: string,
+    newParent: string
+  ) => {
+    children.forEach(({ element, name: newName, subFunctions: nested }) => {
+      if (!element) return;
+      const oldPath = `${oldParent}/${element.getAttribute('name') ?? ''}`;
+      const newPath = `${newParent}/${newName}`;
+      paths.set(oldPath, newPath);
+      visit(nested, oldPath, newPath);
+    });
+  };
+  visit(subFunctions, oldFunctionPath, newFunctionPath);
+  return paths;
 }
 
 function buildSourceRefRenameEdits(
   doc: XMLDocument,
-  { oldFunctionPath, newFunctionPath, subFunctionRenames }: PathRenames,
+  paths: Map<string, string>,
   removedNodes: ReadonlySet<Element>
 ): EditV2[] {
-  if (oldFunctionPath === newFunctionPath && subFunctionRenames.size === 0)
-    return [];
-
-  const oldPrefix = `${oldFunctionPath}/`;
+  const orderedPaths = [...paths.entries()].sort(
+    ([a], [b]) => b.length - a.length
+  );
   const edits: EditV2[] = [];
 
   Array.from(doc.getElementsByTagNameNS(eTr6100Ns, 'SourceRef')).forEach(
@@ -155,19 +165,12 @@ function buildSourceRefRenameEdits(
       if (isInsideAny(sourceRef, removedNodes)) return;
 
       const source = sourceRef.getAttribute('source') ?? '';
-      if (!source.startsWith(oldPrefix)) return;
-
-      let rest = source.slice(oldPrefix.length);
-      const separator = rest.indexOf('/');
-      if (separator > 0) {
-        const newSubFunctionName = subFunctionRenames.get(
-          rest.slice(0, separator)
-        );
-        if (newSubFunctionName !== undefined)
-          rest = `${newSubFunctionName}${rest.slice(separator)}`;
-      }
-
-      const newSource = `${newFunctionPath}/${rest}`;
+      const match = orderedPaths.find(([oldPath]) =>
+        source.startsWith(`${oldPath}/`)
+      );
+      if (!match) return;
+      const [oldPath, newPath] = match;
+      const newSource = `${newPath}${source.slice(oldPath.length)}`;
       if (newSource !== source)
         edits.push({ element: sourceRef, attributes: { source: newSource } });
     }
@@ -194,24 +197,29 @@ export function buildFunctionUpdateEdits(
       reference: getInsertReference(parent, 'LNode', removals.elements),
     }));
 
-  const subFunctionEdits = subFunctions.flatMap((sf): EditV2[] =>
-    sf.element
-      ? [
-          ...buildChangedAttributeEdits(sf.element, sclAttributes(sf)),
-          ...buildInsertLNodeEdits(sf.element, sf.lnodes),
-        ]
-      : [
-          {
-            parent: functionElement,
-            node: createSubFunctionElement(doc, subFunctionTag, sf),
-            reference: getInsertReference(
-              functionElement,
-              subFunctionTag,
-              removals.elements
-            ),
-          },
-        ]
-  );
+  const buildSubFunctionEdits = (
+    parent: Element,
+    children: SubFunctionData[]
+  ): EditV2[] =>
+    children.flatMap((sf): EditV2[] =>
+      sf.element
+        ? [
+            ...buildChangedAttributeEdits(sf.element, sclAttributes(sf)),
+            ...buildInsertLNodeEdits(sf.element, sf.lnodes),
+            ...buildSubFunctionEdits(sf.element, sf.subFunctions),
+          ]
+        : [
+            {
+              parent,
+              node: createSubFunctionElement(doc, subFunctionTag, sf),
+              reference: getInsertReference(
+                parent,
+                subFunctionTag,
+                removals.elements
+              ),
+            },
+          ]
+    );
 
   const removedNodes = new Set<Element>([
     ...removals.elements,
@@ -223,7 +231,7 @@ export function buildFunctionUpdateEdits(
     ...removals.sourceRefEdits,
     ...removals.elements.map(node => ({ node })),
     ...buildInsertLNodeEdits(functionElement, lnodes),
-    ...subFunctionEdits,
+    ...buildSubFunctionEdits(functionElement, subFunctions),
     ...buildSourceRefRenameEdits(doc, collectPathRenames(update), removedNodes),
   ];
 

@@ -598,6 +598,53 @@ export const docWithSubFunctionSourceLink = `<?xml version="1.0" encoding="UTF-8
         </DataTypeTemplates>
       </SCL>`;
 
+export const docWithNestedEqSubFunctionSourceLink = `<SCL xmlns="http://www.iec.ch/61850/2003/SCL"
+  xmlns:eIEC61850-6-100="http://www.iec.ch/61850/2019/SCL/6-100">
+  <Substation name="S1">
+    <ConductingEquipment name="CB">
+      <EqFunction name="F">
+        <EqSubFunction name="tset">
+          <LNode lnClass="LLN0" lnInst="1" />
+          <EqSubFunction name="Inner">
+            <LNode lnClass="XCBR" lnInst="1" />
+          </EqSubFunction>
+        </EqSubFunction>
+      </EqFunction>
+    </ConductingEquipment>
+    <Function name="Sink">
+      <LNode lnClass="CSWI" lnInst="1">
+        <Private type="eIEC61850-6-100">
+          <eIEC61850-6-100:LNodeInputs>
+            <eIEC61850-6-100:SourceRef source="S1/CB/F/tset/Inner/XCBR1.Pos.stVal" />
+          </eIEC61850-6-100:LNodeInputs>
+        </Private>
+      </LNode>
+    </Function>
+  </Substation>
+</SCL>`;
+
+export const docWithMultipleLNodes = `<SCL xmlns="http://www.iec.ch/61850/2003/SCL"
+      xmlns:eIEC61850-6-100="http://www.iec.ch/61850/2019/SCL/6-100" version="2007" revision="B">
+      <Substation name="S1"><VoltageLevel name="V1"><Bay name="B1">
+        <Function name="Source">
+          <LNode lnClass="XCBR" lnInst="1" />
+          <LNode lnClass="XCBR" lnInst="10" />
+          <LNode lnClass="TCTR" lnInst="1" />
+        </Function>
+        <Function name="Sink">
+          <LNode lnClass="CSWI" lnInst="1">
+            <Private type="eIEC61850-6-100">
+              <eIEC61850-6-100:LNodeInputs>
+                <eIEC61850-6-100:SourceRef source="S1/V1/B1/Source/XCBR1.Pos.stVal" />
+                <eIEC61850-6-100:SourceRef source="S1/V1/B1/Source/XCBR10.Pos.stVal" />
+                <eIEC61850-6-100:SourceRef source="S1/V1/B1/Source/TCTR1.Amp.instMag.f" />
+              </eIEC61850-6-100:LNodeInputs>
+            </Private>
+          </LNode>
+        </Function>
+      </Bay></VoltageLevel></Substation>
+    </SCL>`;
+
 export const docForSubstationResize = `<SCL xmlns="http://www.iec.ch/61850/2003/SCL"
   xmlns:eosld="https://openscd.org/SCL/SSD/SLD/v0">
   <Substation name="S1">

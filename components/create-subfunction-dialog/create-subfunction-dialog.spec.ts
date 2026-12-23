@@ -65,6 +65,7 @@ describe('CreateSubfunctionDialog', () => {
         name: 'SF1',
         description: 'desc',
         type: 'type',
+        subFunctions: [],
         lnodes: [],
       },
     ];
@@ -187,6 +188,7 @@ describe('CreateSubfunctionDialog', () => {
         name: 'sf1',
         description: 'desc',
         type: 'type',
+        subFunctions: [],
         lnodes: [lnode],
         element: subFunction,
       };
@@ -209,6 +211,7 @@ describe('CreateSubfunctionDialog', () => {
         name: 'sf1',
         description: null,
         type: null,
+        subFunctions: [],
         lnodes: [lnode],
         element: subFunction,
       };
@@ -246,6 +249,7 @@ describe('CreateSubfunctionDialog', () => {
         name: 'sf1',
         description: null,
         type: null,
+        subFunctions: [],
         lnodes: [lnode],
         element: subFunction,
       };
@@ -307,6 +311,7 @@ describe('CreateSubfunctionDialog', () => {
         name: 'sf1',
         description: null,
         type: null,
+        subFunctions: [],
         lnodes: [lnode],
         element: subFunction,
       };

@@ -98,6 +98,9 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
   lnodes: Element[] = [];
 
   @state()
+  subFunctions: SubFunctionData[] = [];
+
+  @state()
   selectedLNode: Element | null = null;
 
   @state()
@@ -112,7 +115,10 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
     document.addEventListener('keydown', this.boundHandleDocumentKeydown, true);
     this.step = CreateSubfunctionDialogStep.SubfunctionAttributes;
     if (this.editingSubFunction) this.loadSubFunction(this.editingSubFunction);
-    else this.lnodes = [];
+    else {
+      this.lnodes = [];
+      this.subFunctions = [];
+    }
     this.selectedLNode = null;
     this.formGroup = new FormGroup({
       name: {
@@ -140,11 +146,13 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
     description,
     type,
     lnodes,
+    subFunctions,
   }: SubFunctionData) {
     this.name = name;
     this.description = description;
     this.type = type;
     this.lnodes = [...lnodes];
+    this.subFunctions = [...subFunctions];
   }
 
   close() {
@@ -180,6 +188,7 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
     this.description = null;
     this.type = null;
     this.lnodes = [];
+    this.subFunctions = [];
     this.selectedLNode = null;
     this.pickerOpen = false;
     this.editingSubFunction = null;
@@ -254,6 +263,7 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
           description: this.description,
           type: this.type,
           lnodes: this.lnodes,
+          subFunctions: this.subFunctions,
           element: this.editingSubFunction?.element ?? null,
         } satisfies SubFunctionData,
       })

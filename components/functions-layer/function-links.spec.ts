@@ -6,6 +6,7 @@ import {
   lNodeHasLinks,
   isSourceFunction,
   isSinkFunction,
+  subFunctionHasLinks,
 } from './function-links.js';
 import {
   docWithSinkFunction,
@@ -13,7 +14,13 @@ import {
   docWithMultipleSourceRefs,
   docWithSourceRef,
   docWithSubFunctionSourceLink,
+  docWithNestedEqSubFunctionSourceLink,
+  docWithMultipleLNodes,
 } from '../../testfiles.js';
+import {
+  subFunctionDataFromElement,
+  type SubFunctionData,
+} from '../../util.js';
 
 describe('function-links', () => {
   let doc: XMLDocument;
@@ -46,12 +53,14 @@ describe('function-links', () => {
 
   describe('findSourceRefsPointingToLNode', () => {
     it('finds the SourceRef pointing at a function-level source LNode', () => {
-      const doc = new DOMParser().parseFromString(
+      const sourceDoc = new DOMParser().parseFromString(
         docWithSourceRef,
         'application/xml'
       );
-      const sourceLNode = doc.querySelector('Function[name="Source"] > LNode')!;
-      const sourceRef = doc.querySelector('SourceRef')!;
+      const sourceLNode = sourceDoc.querySelector(
+        'Function[name="Source"] > LNode'
+      )!;
+      const sourceRef = sourceDoc.querySelector('SourceRef')!;
 
       const found = findSourceRefsPointingToLNode(sourceLNode);
 
@@ -59,12 +68,14 @@ describe('function-links', () => {
     });
 
     it('finds the SourceRef pointing at a SubFunction-level source LNode', () => {
-      const doc = new DOMParser().parseFromString(
+      const subFunctionDoc = new DOMParser().parseFromString(
         docWithSubFunctionSourceLink,
         'application/xml'
       );
-      const sourceLNode = doc.querySelector('SubFunction[name="sf1"] > LNode')!;
-      const sourceRef = doc.querySelector('SourceRef')!;
+      const sourceLNode = subFunctionDoc.querySelector(
+        'SubFunction[name="sf1"] > LNode'
+      )!;
+      const sourceRef = subFunctionDoc.querySelector('SourceRef')!;
 
       const found = findSourceRefsPointingToLNode(sourceLNode);
 
@@ -72,21 +83,23 @@ describe('function-links', () => {
     });
 
     it('returns an empty array for an LNode that is not used as a source', () => {
-      const doc = new DOMParser().parseFromString(
+      const sinkDoc = new DOMParser().parseFromString(
         docWithSinkFunction,
         'application/xml'
       );
-      const lnode = doc.querySelector('Function[name="Sink"] > LNode')!;
+      const lnode = sinkDoc.querySelector('Function[name="Sink"] > LNode')!;
 
       expect(findSourceRefsPointingToLNode(lnode)).to.deep.equal([]);
     });
 
     it('finds every SourceRef across multiple sinks referencing the same source', () => {
-      const doc = new DOMParser().parseFromString(
+      const multipleRefsDoc = new DOMParser().parseFromString(
         docWithMultipleSourceRefs,
         'application/xml'
       );
-      const sourceLNode = doc.querySelector('Function[name="Source"] > LNode')!;
+      const sourceLNode = multipleRefsDoc.querySelector(
+        'Function[name="Source"] > LNode'
+      )!;
 
       const found = findSourceRefsPointingToLNode(sourceLNode);
 
@@ -95,32 +108,12 @@ describe('function-links', () => {
   });
 
   describe('findSourceRefsPointingToLNodes', () => {
-    const doc = new DOMParser().parseFromString(
-      `<SCL xmlns="http://www.iec.ch/61850/2003/SCL"
-      xmlns:eIEC61850-6-100="http://www.iec.ch/61850/2019/SCL/6-100" version="2007" revision="B">
-      <Substation name="S1"><VoltageLevel name="V1"><Bay name="B1">
-        <Function name="Source">
-          <LNode lnClass="XCBR" lnInst="1" />
-          <LNode lnClass="XCBR" lnInst="10" />
-          <LNode lnClass="TCTR" lnInst="1" />
-        </Function>
-        <Function name="Sink">
-          <LNode lnClass="CSWI" lnInst="1">
-            <Private type="eIEC61850-6-100">
-              <eIEC61850-6-100:LNodeInputs>
-                <eIEC61850-6-100:SourceRef source="S1/V1/B1/Source/XCBR1.Pos.stVal" />
-                <eIEC61850-6-100:SourceRef source="S1/V1/B1/Source/XCBR10.Pos.stVal" />
-                <eIEC61850-6-100:SourceRef source="S1/V1/B1/Source/TCTR1.Amp.instMag.f" />
-              </eIEC61850-6-100:LNodeInputs>
-            </Private>
-          </LNode>
-        </Function>
-      </Bay></VoltageLevel></Substation>
-    </SCL>`,
+    const multipleLNodesDoc = new DOMParser().parseFromString(
+      docWithMultipleLNodes,
       'application/xml'
     );
     const [xcbr1, , tctr1] = Array.from(
-      doc.querySelectorAll('Function[name="Source"] > LNode')
+      multipleLNodesDoc.querySelectorAll('Function[name="Source"] > LNode')
     );
     const sourceOf = (sourceRef: Element) => sourceRef.getAttribute('source');
 
@@ -154,33 +147,75 @@ describe('function-links', () => {
 
   describe('lNodeHasLinks', () => {
     it('is true for a sink LNode with its own LNodeInputs', () => {
-      const doc = new DOMParser().parseFromString(
+      const linkedDoc = new DOMParser().parseFromString(
         docWithFunctionLink,
         'application/xml'
       );
-      const sinkLNode = doc.querySelector('Function[name="Sink"] > LNode')!;
+      const sinkLNode = linkedDoc.querySelector(
+        'Function[name="Sink"] > LNode'
+      )!;
 
       expect(lNodeHasLinks(sinkLNode)).to.be.true;
     });
 
     it('is true for a source LNode referenced elsewhere', () => {
-      const doc = new DOMParser().parseFromString(
+      const sourceDoc = new DOMParser().parseFromString(
         docWithSourceRef,
         'application/xml'
       );
-      const sourceLNode = doc.querySelector('Function[name="Source"] > LNode')!;
+      const sourceLNode = sourceDoc.querySelector(
+        'Function[name="Source"] > LNode'
+      )!;
 
       expect(lNodeHasLinks(sourceLNode)).to.be.true;
     });
 
     it('is false for an LNode unrelated to any link', () => {
-      const doc = new DOMParser().parseFromString(
+      const sinkDoc = new DOMParser().parseFromString(
         docWithSinkFunction,
         'application/xml'
       );
-      const lnode = doc.querySelector('Function[name="Sink"] > LNode')!;
+      const lnode = sinkDoc.querySelector('Function[name="Sink"] > LNode')!;
 
       expect(lNodeHasLinks(lnode)).to.be.false;
+    });
+  });
+
+  describe('subFunctionHasLinks', () => {
+    let subFunction: SubFunctionData;
+
+    beforeEach(() => {
+      const equipmentDoc = new DOMParser().parseFromString(
+        docWithNestedEqSubFunctionSourceLink,
+        'application/xml'
+      );
+      const element = equipmentDoc.querySelector('EqSubFunction[name="tset"]')!;
+      const inner = element.querySelector('EqSubFunction[name="Inner"]')!;
+      subFunction = {
+        id: 'b4774120-a530-4b98-ada8-0f3c22db48c8',
+        name: 'tset',
+        description: null,
+        type: null,
+        element,
+        lnodes: [element.querySelector(':scope > LNode')!],
+        subFunctions: [subFunctionDataFromElement(inner)],
+      };
+    });
+
+    it('is true for a SubFunction containing a linked LNode', () => {
+      expect(subFunctionHasLinks(subFunction.subFunctions[0])).to.be.true;
+    });
+
+    it('is true when a nested SubFunction contains a linked LNode', () => {
+      expect(subFunctionHasLinks(subFunction)).to.be.true;
+    });
+
+    it('is false when neither the SubFunction nor its children have links', () => {
+      const unlinked = {
+        ...subFunction,
+        subFunctions: [{ ...subFunction.subFunctions[0], lnodes: [] }],
+      };
+      expect(subFunctionHasLinks(unlinked)).to.be.false;
     });
   });
 });

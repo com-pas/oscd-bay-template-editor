@@ -29,7 +29,10 @@ import { CreateSubfunctionDialog } from '../create-subfunction-dialog/create-sub
 import { ConfirmDialog } from '../confirmation-dialog/confirmation-dialog.js';
 import { REMOVE_LINKED_LNODE_CONFIRMATION } from '../../const.js';
 import { LNodePicker } from '../lnode-picker/lnode-picker.js';
-import { lNodeHasLinks } from '../functions-layer/function-links.js';
+import {
+  lNodeHasLinks,
+  subFunctionHasLinks,
+} from '../functions-layer/function-links.js';
 import { EditList, ItemEventDetail } from '../edit-list/edit-list.js';
 
 export type SaveFunctionDetail = FunctionData & {
@@ -320,7 +323,10 @@ export class CreateFunctionDialog extends ScopedElementsMixin(LitElement) {
     const previous = this.subFunctions.find(
       subFunction => subFunction.id === saved.id
     );
-    const becameEmpty = !!previous?.lnodes.length && !saved.lnodes.length;
+    const becameEmpty =
+      !!previous?.lnodes.length &&
+      !saved.lnodes.length &&
+      !saved.subFunctions.length;
     if (!becameEmpty) {
       this.addOrReplaceSubFunction(saved);
       return;
@@ -343,7 +349,7 @@ export class CreateFunctionDialog extends ScopedElementsMixin(LitElement) {
   }
 
   private handleDeleteSubFunction(subFunctionToDelete: SubFunctionData) {
-    const hasLinkedLNodes = subFunctionToDelete.lnodes.some(lNodeHasLinks);
+    const hasLinkedLNodes = subFunctionHasLinks(subFunctionToDelete);
     this.confirmDialog
       .show({
         headline: 'Delete SubFunction?',

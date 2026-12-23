@@ -200,8 +200,22 @@ describe('CreateFunctionDialog', () => {
     await element.updateComplete;
 
     element.subFunctions = [
-      { id: 'sf1', name: 'SF1', description: null, type: null, lnodes: [] },
-      { id: 'sf2', name: 'SF2', description: null, type: null, lnodes: [] },
+      {
+        id: 'sf1',
+        name: 'SF1',
+        description: null,
+        type: null,
+        subFunctions: [],
+        lnodes: [],
+      },
+      {
+        id: 'sf2',
+        name: 'SF2',
+        description: null,
+        type: null,
+        subFunctions: [],
+        lnodes: [],
+      },
     ];
     const nextBtn = element.shadowRoot?.querySelector(
       'oscd-filled-button[data-testid="next-button"]'
@@ -238,7 +252,14 @@ describe('CreateFunctionDialog', () => {
     confirmBtn.click();
     await element.updateComplete;
     expect(element.subFunctions).to.deep.equal([
-      { id: 'sf2', name: 'SF2', description: null, type: null, lnodes: [] },
+      {
+        id: 'sf2',
+        name: 'SF2',
+        description: null,
+        type: null,
+        subFunctions: [],
+        lnodes: [],
+      },
     ]);
   });
 
@@ -287,8 +308,22 @@ describe('CreateFunctionDialog', () => {
       element.name = 'F6';
       await advanceToFunctionContent();
       element.subFunctions = [
-        { id: 'sf1', name: 'SF1', description: null, type: null, lnodes: [] },
-        { id: 'sf2', name: 'SF2', description: null, type: null, lnodes: [] },
+        {
+          id: 'sf1',
+          name: 'SF1',
+          description: null,
+          type: null,
+          subFunctions: [],
+          lnodes: [],
+        },
+        {
+          id: 'sf2',
+          name: 'SF2',
+          description: null,
+          type: null,
+          subFunctions: [],
+          lnodes: [],
+        },
       ];
       await element.updateComplete;
 
@@ -307,6 +342,7 @@ describe('CreateFunctionDialog', () => {
             name: 'SF1-renamed',
             description: null,
             type: null,
+            subFunctions: [],
             lnodes: [lnodeType],
             element: null,
           },
@@ -333,6 +369,7 @@ describe('CreateFunctionDialog', () => {
             name: 'SF1',
             description: null,
             type: null,
+            subFunctions: [],
             lnodes: [],
             element: null,
           },
@@ -342,6 +379,37 @@ describe('CreateFunctionDialog', () => {
 
       expect(confirmSpy.called).to.be.false;
       expect(element.subFunctions.map(sf => sf.id)).to.deep.equal(['new-sf']);
+    });
+
+    it('does not offer to delete a SubFunction with children when its LNodes are removed', async () => {
+      element.name = 'F';
+      await advanceToFunctionContent();
+      const child: SubFunctionData = {
+        id: 'child',
+        name: 'Child',
+        description: null,
+        type: null,
+        lnodes: [],
+        subFunctions: [],
+      };
+      const existing = {
+        ...child,
+        id: 'parent',
+        name: 'Parent',
+        lnodes: [doc.createElement('LNodeType')],
+        subFunctions: [child],
+      };
+      element.subFunctions = [existing];
+      const confirmSpy = spy(element.confirmDialog, 'show');
+      element.createSubfunctionDialog.dispatchEvent(
+        new CustomEvent('save-subfunction', {
+          bubbles: true,
+          composed: true,
+          detail: { ...existing, lnodes: [] },
+        })
+      );
+      expect(confirmSpy.called).to.be.false;
+      expect(element.subFunctions[0].subFunctions).to.deep.equal([child]);
     });
 
     it('asks whether to delete a SubFunction that ends up with no LNodes, and removes it on confirm', async () => {

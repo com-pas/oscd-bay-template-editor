@@ -4,7 +4,7 @@ import {
   buildFunctionUpdateEdits,
   getInsertReference,
 } from './function-edits.js';
-import { eTr6100Ns } from '../../util.js';
+import { eTr6100Ns, subFunctionDataFromElement } from '../../util.js';
 import { docWithLinkedFunctionLNode } from '../../testfiles.js';
 
 const docWithTwoSourcesOneSink = `<?xml version="1.0" encoding="UTF-8"?>
@@ -152,6 +152,7 @@ describe('buildFunctionUpdateEdits', () => {
           name: 'ESF1b',
           description: null,
           type: null,
+          subFunctions: [],
           lnodes: Array.from(esf1.children),
           element: esf1,
         },
@@ -160,6 +161,7 @@ describe('buildFunctionUpdateEdits', () => {
           name: 'ESF3',
           description: null,
           type: null,
+          subFunctions: [],
           lnodes: [lNodeType],
         },
       ],
@@ -240,6 +242,11 @@ describe('buildFunctionUpdateEdits', () => {
             name: 'SF2',
             description: null,
             type: null,
+            subFunctions: [
+              subFunctionDataFromElement(
+                nestedDoc.querySelector('SubFunction[name="Inner"]')!
+              ),
+            ],
             lnodes: [],
             element: sf1,
           },
@@ -276,6 +283,123 @@ describe('buildFunctionUpdateEdits', () => {
       });
 
       expect(removedNodes(edits)).to.include(sinkPrivateElement);
+    });
+
+    it('saves an unchanged three-level tree without edits and updates deep children under their parent', () => {
+      const nestedDoc = parse(`${sclOpen}
+        <Substation name="S1"><Function name="F1">
+          <SubFunction name="A"><SubFunction name="B">
+            <SubFunction name="C"><LNode lnClass="XCBR" lnInst="1" /></SubFunction>
+            <SubFunction name="Delete" />
+          </SubFunction></SubFunction>
+        </Function></Substation>
+        <DataTypeTemplates><LNodeType id="T" lnClass="CSWI" /></DataTypeTemplates>
+      </SCL>`);
+      const functionElement = nestedDoc.querySelector('Function')!;
+      const root = subFunctionDataFromElement(
+        functionElement.querySelector('SubFunction')!
+      );
+      const update = {
+        name: 'F1',
+        description: null,
+        type: null,
+        subFunctions: [root],
+        lnodes: [],
+        functionElement,
+      };
+      expect(buildFunctionUpdateEdits(nestedDoc, update)).to.deep.equal([]);
+
+      const middle = root.subFunctions[0];
+      const deep = middle.subFunctions[0];
+      const removed = middle.subFunctions[1].element!;
+      const newType = nestedDoc.querySelector('LNodeType')!;
+      middle.subFunctions = [
+        { ...deep, name: 'Renamed', lnodes: [...deep.lnodes, newType] },
+        {
+          id: 'new',
+          name: 'New',
+          description: null,
+          type: null,
+          lnodes: [],
+          subFunctions: [],
+        },
+      ];
+      const edits = buildFunctionUpdateEdits(nestedDoc, update);
+      expect(removedNodes(edits)).to.deep.equal([removed]);
+      expect(edits).to.deep.include({
+        element: deep.element,
+        attributes: { name: 'Renamed' },
+      });
+      expect(
+        edits.some(
+          edit =>
+            'parent' in edit &&
+            edit.parent === deep.element &&
+            (edit.node as Element).tagName === 'LNode'
+        )
+      ).to.equal(true);
+      expect(
+        edits.some(
+          edit =>
+            'parent' in edit &&
+            edit.parent === middle.element &&
+            (edit.node as Element).getAttribute('name') === 'New'
+        )
+      ).to.equal(true);
+    });
+
+    it('rewrites longest paths independently for equally named branches and removes deep subtree links', () => {
+      const nestedDoc = parse(`${sclOpen}
+        <Substation name="S1"><Function name="F">
+          <SubFunction name="A"><SubFunction name="Same"><SubFunction name="Deep">
+            <LNode lnClass="XCBR" lnInst="1" />
+          </SubFunction></SubFunction></SubFunction>
+          <SubFunction name="B"><SubFunction name="Same"><SubFunction name="Deep">
+            <LNode lnClass="XCBR" lnInst="1" />
+          </SubFunction></SubFunction></SubFunction>
+        </Function>
+        ${sinkWithSource('S1/F/A/Same/Deep/XCBR1.Pos.stVal')}
+        ${sinkWithSource('S1/F/B/Same/Deep/XCBR1.Pos.stVal')}
+        </Substation></SCL>`);
+      const functionElement = nestedDoc.querySelector('Function[name="F"]')!;
+      const [a, b] = Array.from(functionElement.children).map(
+        subFunctionDataFromElement
+      );
+      const refs = Array.from(
+        nestedDoc.getElementsByTagNameNS(eTr6100Ns, 'SourceRef')
+      );
+      a.name = 'A2';
+      a.subFunctions[0].name = 'Same2';
+      a.subFunctions[0].subFunctions[0].name = 'Deep2';
+      const update = {
+        name: 'F2',
+        description: null,
+        type: null,
+        lnodes: [],
+        subFunctions: [a, b],
+        functionElement,
+      };
+      const edits = buildFunctionUpdateEdits(nestedDoc, update);
+      const sourceFor = (ref: Element) =>
+        (
+          edits.find(edit => 'element' in edit && edit.element === ref) as {
+            attributes: Record<string, string>;
+          }
+        ).attributes.source;
+      expect(sourceFor(refs[0])).to.equal(
+        'S1/F2/A2/Same2/Deep2/XCBR1.Pos.stVal'
+      );
+      expect(sourceFor(refs[1])).to.equal('S1/F2/B/Same/Deep/XCBR1.Pos.stVal');
+
+      const deleted = a.subFunctions[0].element!;
+      a.subFunctions = [];
+      const removalEdits = buildFunctionUpdateEdits(nestedDoc, update);
+      expect(removedNodes(removalEdits)).to.include(deleted);
+      expect(removedNodes(removalEdits)).to.include(refs[0].closest('Private'));
+      expect(removedNodes(removalEdits)).not.to.include(
+        deleted.querySelector('LNode')
+      );
+      expect(attributeEditTargets(removalEdits)).not.to.include(refs[0]);
     });
   });
 });

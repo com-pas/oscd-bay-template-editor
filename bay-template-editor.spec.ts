@@ -91,6 +91,7 @@ describe('Bay Template Editor Plugin', () => {
           name: 'Sub1',
           description: 'desc',
           type: 'type',
+          subFunctions: [],
           lnodes: [],
         },
         {
@@ -98,6 +99,7 @@ describe('Bay Template Editor Plugin', () => {
           name: 'Sub2',
           description: 'desc',
           type: 'type',
+          subFunctions: [],
           lnodes: [],
         },
       ];
@@ -110,6 +112,47 @@ describe('Bay Template Editor Plugin', () => {
       expect(subFnElements[0].getAttribute('name')).to.equal('Sub1');
       expect(subFnElements[1].getAttribute('name')).to.equal('Sub2');
     });
+
+    for (const isEq of [false, true]) {
+      it(`creates three nested ${
+        isEq ? 'EqSubFunctions' : 'SubFunctions'
+      } with LNodes first`, () => {
+        const doc = setupElementWithDoc(docWithBay);
+        const bay = doc.querySelector('Bay')!;
+        const parent = isEq ? doc.createElement('ConductingEquipment') : bay;
+        if (isEq) bay.appendChild(parent);
+        const lnodeType = doc.createElement('LNodeType');
+        lnodeType.setAttribute('id', 'T');
+        lnodeType.setAttribute('lnClass', 'XCBR');
+        const node = (
+          name: string,
+          subFunctions: SubFunctionData[]
+        ): SubFunctionData => ({
+          id: name,
+          name,
+          description: null,
+          type: null,
+          lnodes: [lnodeType],
+          subFunctions,
+        });
+        const { fn } = triggerAndCapture(parent, 'F', [
+          node('A', [node('B', [node('C', [])])]),
+        ]);
+        const tag = isEq ? 'EqSubFunction' : 'SubFunction';
+        let current = fn.querySelector(`:scope > ${tag}`)!;
+        for (const name of ['A', 'B', 'C']) {
+          expect(current.tagName).to.equal(tag);
+          expect(current.getAttribute('name')).to.equal(name);
+          expect(
+            Array.from(current.children).map(child => child.tagName)
+          ).to.deep.equal(name === 'C' ? ['LNode'] : ['LNode', tag]);
+          expect(current.firstElementChild?.getAttribute('lnType')).to.equal(
+            'T'
+          );
+          current = current.lastElementChild!;
+        }
+      });
+    }
 
     it('adds Function and LNodes to Bay', async () => {
       const doc = setupElementWithDoc(docWithBay);
@@ -164,6 +207,7 @@ describe('Bay Template Editor Plugin', () => {
           name: 'ESF1',
           description: 'desc',
           type: 'type',
+          subFunctions: [],
           lnodes: [],
         },
       ];
@@ -189,6 +233,7 @@ describe('Bay Template Editor Plugin', () => {
           name: 'ESF1',
           description: 'desc',
           type: 'type',
+          subFunctions: [],
           lnodes: [],
         },
       ];
@@ -312,6 +357,7 @@ describe('Bay Template Editor Plugin', () => {
               name: 'sf1',
               description: null,
               type: null,
+              subFunctions: [],
               lnodes: Array.from(subFunction.children).filter(
                 child => child.tagName === 'LNode'
               ),
@@ -344,6 +390,7 @@ describe('Bay Template Editor Plugin', () => {
               name: 'sf1',
               description: null,
               type: null,
+              subFunctions: [],
               lnodes: [],
             },
           ],
@@ -433,6 +480,7 @@ describe('Bay Template Editor Plugin', () => {
               name: 'sf2',
               description: null,
               type: null,
+              subFunctions: [],
               lnodes: Array.from(subFunction.children).filter(
                 child => child.tagName === 'LNode'
               ),
@@ -525,6 +573,7 @@ describe('Bay Template Editor Plugin', () => {
           name: 'sf1',
           description: null,
           type: null,
+          subFunctions: [],
           lnodes: [defType],
           element: subFunction,
         },
@@ -599,6 +648,7 @@ describe('Bay Template Editor Plugin', () => {
               name: 'sf2',
               description: null,
               type: null,
+              subFunctions: [],
               lnodes: [],
             },
           ],

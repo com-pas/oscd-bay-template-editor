@@ -1,4 +1,9 @@
-import { eTr6100Ns, getLNodeSourcePath, getProcessPath } from '../../util.js';
+import {
+  eTr6100Ns,
+  getLNodeSourcePath,
+  getProcessPath,
+  type SubFunctionData,
+} from '../../util.js';
 import type { LinkService } from '../function-link-dialog/object-references.js';
 
 export type FunctionLink = {
@@ -267,4 +272,11 @@ export function isLNodeSink(lnode: Element): boolean {
 
 export function lNodeHasLinks(lnode: Element): boolean {
   return isLNodeSink(lnode) || findSourceRefsPointingToLNode(lnode).length > 0;
+}
+
+export function subFunctionHasLinks(subFunction: SubFunctionData): boolean {
+  return (
+    subFunction.lnodes.some(lNodeHasLinks) ||
+    subFunction.subFunctions.some(subFunctionHasLinks)
+  );
 }

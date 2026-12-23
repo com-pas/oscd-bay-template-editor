@@ -56,6 +56,7 @@ interface FunctionBaseData {
 export interface SubFunctionData extends FunctionBaseData {
   id: string;
   element?: Element | null;
+  subFunctions: SubFunctionData[];
 }
 
 export interface FunctionData extends FunctionBaseData {
@@ -89,6 +90,9 @@ export function subFunctionDataFromElement(element: Element): SubFunctionData {
     description: element.getAttribute('desc'),
     type: element.getAttribute('type'),
     lnodes: getChildrenByTagName(element, 'LNode'),
+    subFunctions: getChildrenByTagName(element, element.tagName).map(
+      subFunctionDataFromElement
+    ),
     element,
   };
 }
