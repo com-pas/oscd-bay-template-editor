@@ -8984,7 +8984,7 @@ class TE extends(St(Xm)){getRenderClasses(){return{...super.getRenderClasses(),s
       letter-spacing: 0.08em;
       text-transform: uppercase;
       color: var(--md-sys-color-on-surface-variant, #49454f);
-      padding: 0.5rem 0 0.25rem; /* was: 0.5rem 0 0.125rem */
+      padding: 0.5rem 0 0.25rem;
     }
 
     .subfunction-tree + .section-label {
