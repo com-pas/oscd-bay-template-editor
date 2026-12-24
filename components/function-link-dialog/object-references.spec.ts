@@ -38,6 +38,30 @@ describe('object-references helpers', () => {
     );
   });
 
+  it('groups LNodes with the same name separately when their SubFunction paths differ', () => {
+    const outer = sourceFunction.querySelector('SubFunction')!;
+    const original = outer.querySelector('LNode')!;
+    for (const name of ['Stage1', 'Stage2']) {
+      const stage = doc.createElementNS(outer.namespaceURI, 'SubFunction');
+      stage.setAttribute('name', name);
+      const inner = doc.createElementNS(outer.namespaceURI, 'SubFunction');
+      inner.setAttribute('name', 'Inner');
+      inner.appendChild(original.cloneNode(true));
+      stage.appendChild(inner);
+      outer.appendChild(stage);
+    }
+
+    const groups = buildObjectReferences(sourceFunction, doc);
+    const deep = groups.filter(group => group.key.includes('/Inner|'));
+    expect(deep.map(group => group.key)).to.deep.equal([
+      'subfunction|ESF1/Stage1/Inner|TCTR1',
+      'subfunction|ESF1/Stage2/Inner|TCTR1',
+    ]);
+    expect(deep[0].items[0].fullSource).to.equal(
+      'S1/V1/B2/TEST2/ESF1/Stage1/Inner/TCTR1.Amp.q'
+    );
+  });
+
   it('skips LNodes that are not inside an (Eq)Function', () => {
     const bay = sourceFunction.closest('Bay')!;
     const strayLNode = sourceFunction.querySelector('LNode')!.cloneNode(true);

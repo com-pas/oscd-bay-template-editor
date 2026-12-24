@@ -318,6 +318,46 @@ describe('FunctionsLayer', () => {
       expect(element.selectedFunctionElement).to.exist;
     });
 
+    it('closes the details panel when the document changes', async () => {
+      const functionGroup = element.shadowRoot!.querySelector(
+        'g.function'
+      ) as SVGGElement;
+      functionGroup.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await element.updateComplete;
+      expect(element.shadowRoot!.querySelector('function-content-panel')).to
+        .exist;
+
+      const onSelectFunction = spy();
+      element.onSelectFunction = onSelectFunction;
+      element.doc = new DOMParser().parseFromString(
+        docWithBayAndFunctions,
+        'application/xml'
+      );
+      await element.updateComplete;
+      await element.updateComplete;
+
+      expect(element.selectedFunctionElement).to.be.undefined;
+      expect(element.shadowRoot!.querySelector('function-content-panel')).not.to
+        .exist;
+      expect(onSelectFunction.calledOnceWithExactly(null)).to.be.true;
+    });
+
+    it('keeps the details panel open when the current document is edited', async () => {
+      const functionGroup = element.shadowRoot!.querySelector(
+        'g.function'
+      ) as SVGGElement;
+      functionGroup.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await element.updateComplete;
+      const selected = element.selectedFunctionElement;
+
+      element.editCount += 1;
+      await element.updateComplete;
+
+      expect(element.selectedFunctionElement).to.equal(selected);
+      expect(element.shadowRoot!.querySelector('function-content-panel')).to
+        .exist;
+    });
+
     it('starts move on ctrl+click', async () => {
       const functions = element.shadowRoot?.querySelector(
         'g.function'

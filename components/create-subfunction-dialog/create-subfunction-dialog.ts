@@ -21,8 +21,12 @@ import { lNodeTypeClass, lNodeTypeDesc, lNodeTypeId } from '../../util.js';
 import { LNodePicker } from '../lnode-picker/lnode-picker.js';
 import { ConfirmDialog } from '../confirmation-dialog/confirmation-dialog.js';
 import { REMOVE_LINKED_LNODE_CONFIRMATION } from '../../const.js';
-import { lNodeHasLinks } from '../functions-layer/function-links.js';
+import {
+  lNodeHasLinks,
+  subFunctionHasLinks,
+} from '../functions-layer/function-links.js';
 import type { SubFunctionData } from '../../util.js';
+import { EditList, ItemEventDetail } from '../edit-list/edit-list.js';
 
 export enum CreateSubfunctionDialogStep {
   SubfunctionAttributes = 'subfunction-attributes',
@@ -43,6 +47,8 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
       'oscd-list-item': OscdListItem,
       'lnode-picker': LNodePicker,
       'confirm-dialog': ConfirmDialog,
+      'edit-list': EditList,
+      'create-subfunction-dialog': CreateSubfunctionDialog,
     };
   }
 
@@ -81,6 +87,9 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
   @query('confirm-dialog')
   confirmDialog!: ConfirmDialog;
 
+  @query('create-subfunction-dialog')
+  createSubfunctionDialog!: this;
+
   @state()
   name = '';
 
@@ -98,6 +107,9 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
   lnodes: Element[] = [];
 
   @state()
+  subFunctions: SubFunctionData[] = [];
+
+  @state()
   selectedLNode: Element | null = null;
 
   @state()
@@ -112,7 +124,10 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
     document.addEventListener('keydown', this.boundHandleDocumentKeydown, true);
     this.step = CreateSubfunctionDialogStep.SubfunctionAttributes;
     if (this.editingSubFunction) this.loadSubFunction(this.editingSubFunction);
-    else this.lnodes = [];
+    else {
+      this.lnodes = [];
+      this.subFunctions = [];
+    }
     this.selectedLNode = null;
     this.formGroup = new FormGroup({
       name: {
@@ -140,11 +155,13 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
     description,
     type,
     lnodes,
+    subFunctions,
   }: SubFunctionData) {
     this.name = name;
     this.description = description;
     this.type = type;
     this.lnodes = [...lnodes];
+    this.subFunctions = [...subFunctions];
   }
 
   close() {
@@ -180,6 +197,7 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
     this.description = null;
     this.type = null;
     this.lnodes = [];
+    this.subFunctions = [];
     this.selectedLNode = null;
     this.pickerOpen = false;
     this.editingSubFunction = null;
@@ -254,12 +272,56 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
           description: this.description,
           type: this.type,
           lnodes: this.lnodes,
+          subFunctions: this.subFunctions,
           element: this.editingSubFunction?.element ?? null,
         } satisfies SubFunctionData,
       })
     );
 
     this.dialog.close();
+  }
+
+  private handleAddSubFunction() {
+    this.createSubfunctionDialog.editingSubFunction = null;
+    this.createSubfunctionDialog.siblingSubFunctions = this.subFunctions;
+    this.createSubfunctionDialog.show();
+  }
+
+  private handleEditSubFunction(subFunction: SubFunctionData) {
+    this.createSubfunctionDialog.editingSubFunction = subFunction;
+    this.createSubfunctionDialog.siblingSubFunctions = this.subFunctions.filter(
+      sibling => sibling.id !== subFunction.id
+    );
+    this.createSubfunctionDialog.show();
+  }
+
+  private handleSaveSubFunction(e: CustomEvent<SubFunctionData>) {
+    e.stopPropagation();
+    const saved = e.detail;
+    this.subFunctions = this.subFunctions.some(sf => sf.id === saved.id)
+      ? this.subFunctions.map(sf => (sf.id === saved.id ? saved : sf))
+      : [...this.subFunctions, saved];
+  }
+
+  private handleDeleteSubFunction(subFunction: SubFunctionData) {
+    const hasLinks = subFunctionHasLinks(subFunction);
+    this.confirmDialog
+      .show({
+        headline: 'Delete SubFunction?',
+        description: hasLinks
+          ? `"${subFunction.name}" contains LNodes used in existing function links. Deleting it will remove those links. Are you sure you want to continue?`
+          : `Are you sure you want to delete "${subFunction.name}"? This action cannot be undone.`,
+        icon: 'delete',
+        variant: 'danger',
+        confirmLabel: 'Delete',
+        cancelLabel: 'Cancel',
+      })
+      .then(confirmed => {
+        if (confirmed)
+          this.subFunctions = this.subFunctions.filter(
+            sf => sf.id !== subFunction.id
+          );
+      });
   }
 
   private handleSelectLNode(lnode: Element) {
@@ -374,25 +436,49 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
       </div>
 
       <div slot="content">
+        ${this.pickerOpen
+          ? nothing
+          : html`
+              <div class="section">
+                <edit-list
+                  title=${`${this.elementName}s`}
+                  itemName=${this.elementName}
+                  .items=${this.subFunctions}
+                  .itemHeadline=${(sf: SubFunctionData) => sf.name}
+                  .showEditButton=${true}
+                  @add-item=${this.handleAddSubFunction}
+                  @edit-item=${(
+                    e: CustomEvent<ItemEventDetail<SubFunctionData>>
+                  ) => this.handleEditSubFunction(e.detail.item)}
+                  @delete-item=${(
+                    e: CustomEvent<ItemEventDetail<SubFunctionData>>
+                  ) => this.handleDeleteSubFunction(e.detail.item)}
+                ></edit-list>
+              </div>
+              <oscd-divider></oscd-divider>
+            `}
         <div class="section">
           <div class="section-header">
             <h4>LNodes</h4>
-            <div class="section-actions">
-              <oscd-icon-button
-                title="Remove LNode"
-                ?disabled=${this.selectedLNode === null}
-                @click=${this.handleRemoveLNode}
-              >
-                <oscd-icon>remove</oscd-icon>
-              </oscd-icon-button>
-              <oscd-icon-button
-                title="Add LNode"
-                ?disabled=${this.pickerOpen}
-                @click=${this.handleAddLNode}
-              >
-                <oscd-icon>add</oscd-icon>
-              </oscd-icon-button>
-            </div>
+            ${this.pickerOpen
+              ? nothing
+              : html`
+                  <div class="section-actions">
+                    <oscd-icon-button
+                      title="Remove LNode"
+                      ?disabled=${this.selectedLNode === null}
+                      @click=${this.handleRemoveLNode}
+                    >
+                      <oscd-icon>remove</oscd-icon>
+                    </oscd-icon-button>
+                    <oscd-icon-button
+                      title="Add LNode"
+                      @click=${this.handleAddLNode}
+                    >
+                      <oscd-icon>add</oscd-icon>
+                    </oscd-icon-button>
+                  </div>
+                `}
           </div>
 
           ${this.pickerOpen
@@ -472,6 +558,13 @@ export class CreateSubfunctionDialog extends ScopedElementsMixin(LitElement) {
       </oscd-dialog>
 
       <confirm-dialog></confirm-dialog>
+      ${this.step === CreateSubfunctionDialogStep.SubfunctionContent
+        ? html`<create-subfunction-dialog
+            .doc=${this.doc}
+            .isEqFunction=${this.isEqFunction}
+            @save-subfunction=${this.handleSaveSubFunction}
+          ></create-subfunction-dialog>`
+        : nothing}
     `;
   }
 

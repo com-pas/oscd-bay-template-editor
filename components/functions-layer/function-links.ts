@@ -1,4 +1,9 @@
-import { eTr6100Ns, getLNodeSourcePath, getProcessPath } from '../../util.js';
+import {
+  eTr6100Ns,
+  getLNodeSourcePath,
+  getProcessPath,
+  type SubFunctionData,
+} from '../../util.js';
 import type { LinkService } from '../function-link-dialog/object-references.js';
 
 export type FunctionLink = {
@@ -222,17 +227,8 @@ export function isSourceFunction(lnode: Element): boolean {
   const doc = functionElement?.ownerDocument;
   if (!functionElement || !doc) return false;
 
-  const lnodeName = `${lnode.getAttribute('lnClass') ?? ''}${
-    lnode.getAttribute('lnInst') ?? ''
-  }`;
-  const subFunction = lnode.closest('EqSubFunction, SubFunction');
-  const lnodePath = [
-    getProcessPath(functionElement),
-    subFunction?.getAttribute('name'),
-    lnodeName,
-  ]
-    .filter(Boolean)
-    .join('/');
+  const lnodePath = getLNodeSourcePath(lnode);
+  if (!lnodePath) return false;
 
   return Array.from(doc.getElementsByTagNameNS(eTr6100Ns, 'SourceRef')).some(
     sourceRef => sourceRef.getAttribute('source')?.startsWith(`${lnodePath}.`)
@@ -276,4 +272,11 @@ export function isLNodeSink(lnode: Element): boolean {
 
 export function lNodeHasLinks(lnode: Element): boolean {
   return isLNodeSink(lnode) || findSourceRefsPointingToLNode(lnode).length > 0;
+}
+
+export function subFunctionHasLinks(subFunction: SubFunctionData): boolean {
+  return (
+    subFunction.lnodes.some(lNodeHasLinks) ||
+    subFunction.subFunctions.some(subFunctionHasLinks)
+  );
 }

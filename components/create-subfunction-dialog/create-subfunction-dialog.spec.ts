@@ -7,6 +7,7 @@ import {
   CreateSubfunctionDialogStep,
 } from './create-subfunction-dialog.js';
 import { emptyDoc, docWithSubFunctionSourceLink } from '../../testfiles.js';
+import { subFunctionDataFromElement } from '../../util.js';
 
 if (!customElements.get('add-subfunction-dialog')) {
   customElements.define('add-subfunction-dialog', CreateSubfunctionDialog);
@@ -65,6 +66,7 @@ describe('CreateSubfunctionDialog', () => {
         name: 'SF1',
         description: 'desc',
         type: 'type',
+        subFunctions: [],
         lnodes: [],
       },
     ];
@@ -97,6 +99,42 @@ describe('CreateSubfunctionDialog', () => {
     await element.updateComplete;
     expect(element.step).to.equal(
       CreateSubfunctionDialogStep.SubfunctionContent
+    );
+  });
+
+  it('warns when deleting a nested subtree with linked LNodes', async () => {
+    const linkedDoc = new DOMParser().parseFromString(
+      docWithSubFunctionSourceLink,
+      'application/xml'
+    );
+    const outer = linkedDoc.querySelector('SubFunction')!;
+    const inner = linkedDoc.createElementNS(outer.namespaceURI, 'SubFunction');
+    inner.setAttribute('name', 'Inner');
+    inner.appendChild(outer.querySelector('LNode')!);
+    outer.appendChild(inner);
+    linkedDoc
+      .querySelector('SourceRef')!
+      .setAttribute('source', 'S1/V1/B1/a/sf1/Inner/TCTR1.Amp.instMag.f');
+    element.name = 'Parent';
+    element.show();
+    await element.updateComplete;
+    (
+      element.shadowRoot!.querySelector(
+        '[data-testid="next-button"]'
+      ) as HTMLElement
+    ).click();
+    await element.updateComplete;
+    const child = subFunctionDataFromElement(outer);
+    element.subFunctions = [child];
+    const confirmSpy = spy(element.confirmDialog, 'show');
+    element
+      .shadowRoot!.querySelector('edit-list')!
+      .dispatchEvent(
+        new CustomEvent('delete-item', { detail: { item: child } })
+      );
+    expect(confirmSpy.calledOnce).to.be.true;
+    expect(confirmSpy.firstCall.args[0]?.description).to.contain(
+      'existing function links'
     );
   });
 
@@ -187,6 +225,7 @@ describe('CreateSubfunctionDialog', () => {
         name: 'sf1',
         description: 'desc',
         type: 'type',
+        subFunctions: [],
         lnodes: [lnode],
         element: subFunction,
       };
@@ -209,6 +248,7 @@ describe('CreateSubfunctionDialog', () => {
         name: 'sf1',
         description: null,
         type: null,
+        subFunctions: [],
         lnodes: [lnode],
         element: subFunction,
       };
@@ -246,6 +286,7 @@ describe('CreateSubfunctionDialog', () => {
         name: 'sf1',
         description: null,
         type: null,
+        subFunctions: [],
         lnodes: [lnode],
         element: subFunction,
       };
@@ -307,6 +348,7 @@ describe('CreateSubfunctionDialog', () => {
         name: 'sf1',
         description: null,
         type: null,
+        subFunctions: [],
         lnodes: [lnode],
         element: subFunction,
       };

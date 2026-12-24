@@ -1,4 +1,4 @@
-import { LitElement, html, css, nothing } from 'lit';
+import { LitElement, html, css, nothing, type TemplateResult } from 'lit';
 import { property, state } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { ScopedElementsMixin } from '@open-wc/scoped-elements/lit-element.js';
@@ -238,6 +238,37 @@ export class FunctionContentPanel extends ScopedElementsMixin(LitElement) {
     `;
   }
 
+  private renderSubFunction(subFn: Element): TemplateResult {
+    const sfName = subFn.getAttribute('name') ?? '';
+    const sfDesc = subFn.getAttribute('desc') ?? '';
+    const lnodes = this.getLNodes(subFn);
+    const children = Array.from(subFn.children).filter(
+      child => child.tagName === subFn.tagName
+    );
+    return html`
+      <div class="subfunction">
+        <div class="subfunction-heading">
+          <div class="subfunction-name" title=${sfName}>${sfName}</div>
+          ${sfDesc
+            ? html`<div class="subfunction-description">${sfDesc}</div>`
+            : nothing}
+        </div>
+        ${lnodes.length > 0 || children.length > 0
+          ? html`
+              <div class="subfunction-content">
+                ${lnodes.length > 0
+                  ? html`<oscd-list>
+                      ${lnodes.map(ln => this.renderLNodeItem(ln, subFn))}
+                    </oscd-list>`
+                  : nothing}
+                ${children.map(child => this.renderSubFunction(child))}
+              </div>
+            `
+          : nothing}
+      </div>
+    `;
+  }
+
   render() {
     if (!this.functionElement) {
       return nothing;
@@ -276,36 +307,15 @@ export class FunctionContentPanel extends ScopedElementsMixin(LitElement) {
         ${subFunctions.length > 0
           ? html`
               <div class="section-label">SubFunctions</div>
-              <oscd-list>
-                ${subFunctions.map(subFn => {
-                  const sfName = subFn.getAttribute('name') ?? '';
-                  const sfDesc = subFn.getAttribute('desc') ?? '';
-                  const lnodes = this.getLNodes(subFn);
-                  return html`
-                    <oscd-list-item>
-                      <span slot="headline">${sfName}</span>
-                      ${sfDesc
-                        ? html`<span slot="supporting-text">${sfDesc}</span>`
-                        : nothing}
-                      ${lnodes.length > 0
-                        ? html`
-                            <div slot="supporting-text" class="lnode-chips">
-                              ${lnodes.map(ln =>
-                                this.renderLNodeItem(ln, subFn)
-                              )}
-                            </div>
-                          `
-                        : nothing}
-                    </oscd-list-item>
-                  `;
-                })}
-              </oscd-list>
+              <div class="subfunction-tree">
+                ${subFunctions.map(subFn => this.renderSubFunction(subFn))}
+              </div>
             `
           : nothing}
         ${functionLNodes.length > 0
           ? html`
               <div class="section-label">LNodes</div>
-              <oscd-list>
+              <oscd-list class="function-lnodes">
                 ${functionLNodes.map(ln => this.renderLNodeItem(ln, null))}
               </oscd-list>
             `
@@ -421,32 +431,86 @@ export class FunctionContentPanel extends ScopedElementsMixin(LitElement) {
       letter-spacing: 0.08em;
       text-transform: uppercase;
       color: var(--md-sys-color-on-surface-variant, #49454f);
-      padding: 0.5rem 0.25rem 0.125rem;
+      padding: 0.5rem 0 0.25rem;
+    }
+
+    .subfunction-tree + .section-label {
+      margin-top: 12px;
     }
 
     oscd-list {
       --md-list-container-color: transparent;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
       padding: 0;
-      margin-bottom: 0.25rem;
     }
 
     oscd-list-item {
+      --md-list-item-one-line-container-height: 40px;
+      --md-list-item-top-space: 8px;
+      --md-list-item-bottom-space: 8px;
       box-sizing: border-box;
       border: 1px solid var(--md-sys-color-outline-variant, #cad4d9);
       border-radius: 8px;
-      margin-bottom: 0.35rem;
     }
 
-    .lnode-chips {
+    .subfunction-tree,
+    .subfunction-content {
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .subfunction-heading,
+    .subfunction {
+      min-width: 0;
+    }
+
+    .subfunction-heading {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .subfunction-content > .subfunction:first-child {
       margin-top: 6px;
+    }
+
+    .subfunction {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .subfunction-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--md-sys-color-on-surface, #1c1b1f);
+      font-size: 0.875rem;
+      font-weight: 500;
+    }
+
+    .subfunction-description {
+      font-size: 0.75rem;
+      color: var(--md-sys-color-on-surface-variant, #49454f);
+    }
+
+    .subfunction-content {
+      border-left: 1px solid
+        color-mix(
+          in srgb,
+          var(--md-sys-color-outline-variant, #cad4d9) 40%,
+          transparent
+        );
+      padding-left: 11px;
     }
 
     oscd-list-item.selected-lnode-item {
       border-color: var(--md-sys-color-primary, #6750a4);
-      border-width: 2px;
+      box-shadow: inset 0 0 0 1px var(--md-sys-color-primary, #6750a4);
       --md-list-item-hover-state-layer-opacity: 0;
       --md-list-item-pressed-state-layer-opacity: 0;
     }
@@ -499,6 +563,12 @@ export class FunctionContentPanel extends ScopedElementsMixin(LitElement) {
     .lnode-headline {
       display: flex;
       justify-content: space-between;
+      align-items: center;
+    }
+
+    .lnode-icons {
+      display: flex;
+      gap: 4px;
     }
 
     .lnode-icons oscd-icon {

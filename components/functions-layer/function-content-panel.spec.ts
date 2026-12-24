@@ -9,6 +9,7 @@ import {
   docWithSourceRef,
   docWithNestedFunctions,
   docWithSubFunctionLNode,
+  docWithSubFunctionSourceLink,
 } from '../../testfiles.js';
 
 if (!customElements.get('function-content-panel')) {
@@ -56,22 +57,80 @@ describe('FunctionContentPanel', () => {
     element.functionElement = functionElement;
     await element.updateComplete;
 
-    const subFunctionsList =
-      element.shadowRoot?.querySelectorAll('oscd-list')[0];
-    expect(subFunctionsList).to.exist;
-    expect(
-      subFunctionsList?.querySelectorAll('oscd-list-item').length
-    ).to.equal(1);
-    const subFunctionItem = subFunctionsList?.querySelector('oscd-list-item');
-    expect(subFunctionItem).to.exist;
-    expect(subFunctionItem?.textContent).to.include('SF1');
+    const subFunction = element.shadowRoot?.querySelector('.subfunction-name');
+    expect(subFunction?.textContent).to.equal('SF1');
 
-    const lNodesList = element.shadowRoot?.querySelectorAll('oscd-list')[1];
+    const lNodesList = element.shadowRoot?.querySelector('.function-lnodes');
     expect(lNodesList).to.exist;
     expect(lNodesList?.querySelectorAll('oscd-list-item').length).to.equal(1);
     const lnodeItem = lNodesList?.querySelector('oscd-list-item');
     expect(lnodeItem).to.exist;
     expect(lnodeItem?.textContent).to.include('LLN0');
+  });
+
+  it('shows a deeply nested source icon and dispatches its link selection context', async () => {
+    const doc = new DOMParser().parseFromString(
+      docWithSubFunctionSourceLink,
+      'application/xml'
+    );
+    const functionElement = doc.querySelector('Function[name="a"]')!;
+    const outer = functionElement.querySelector('SubFunction')!;
+    const lnode = outer.querySelector('LNode')!;
+    const middle = doc.createElementNS(outer.namespaceURI, 'SubFunction');
+    const inner = doc.createElementNS(outer.namespaceURI, 'SubFunction');
+    const innerName = 'Inner'.repeat(30);
+    middle.setAttribute('name', 'Middle');
+    inner.setAttribute('name', innerName);
+    inner.appendChild(lnode);
+    middle.appendChild(inner);
+    outer.appendChild(middle);
+    doc
+      .querySelector('SourceRef')!
+      .setAttribute(
+        'source',
+        `S1/V1/B1/a/sf1/Middle/${innerName}/TCTR1.Amp.instMag.f`
+      );
+    element.functionElement = functionElement;
+    await element.updateComplete;
+
+    const icon = element.shadowRoot?.querySelector(
+      'oscd-icon[title="Source Function"]'
+    );
+    expect(icon).to.exist;
+    const subFunctions = Array.from(
+      element.shadowRoot!.querySelectorAll<HTMLElement>('.subfunction')
+    );
+    expect(subFunctions.length).to.equal(3);
+    for (let i = 1; i < subFunctions.length; i += 1) {
+      const parent = subFunctions[i - 1].getBoundingClientRect();
+      const child = subFunctions[i].getBoundingClientRect();
+      expect(child.left - parent.left).to.be.closeTo(12, 0.5);
+      expect(child.right).to.be.closeTo(parent.right, 0.5);
+    }
+    const name =
+      subFunctions[2].querySelector<HTMLElement>('.subfunction-name')!;
+    expect(name.title).to.equal(innerName);
+    expect(getComputedStyle(name).textOverflow).to.equal('ellipsis');
+    expect(name.scrollWidth).to.be.greaterThan(name.clientWidth);
+    const lnodeItem = icon!.closest('oscd-list-item')!;
+    expect(lnodeItem.getBoundingClientRect().right).to.be.closeTo(
+      subFunctions[2].getBoundingClientRect().right,
+      0.5
+    );
+    (icon!.closest('oscd-list-item') as HTMLElement).click();
+    await element.updateComplete;
+    const startSpy = spy();
+    element.addEventListener('start-create-function-link', startSpy);
+    (
+      element.shadowRoot?.querySelector(
+        '[data-testid="create-function-link-btn"]'
+      ) as HTMLElement
+    ).click();
+    expect(startSpy.calledOnce).to.be.true;
+    expect(startSpy.firstCall.args[0].detail.subFunctionElement).to.equal(
+      inner
+    );
+    expect(startSpy.firstCall.args[0].detail.lNodeElement).to.equal(lnode);
   });
 
   it('dispatches close event when close button is clicked', async () => {
@@ -92,7 +151,7 @@ describe('FunctionContentPanel', () => {
     await element.updateComplete;
 
     const lNodeListItem = element.shadowRoot?.querySelector(
-      'oscd-list:nth-of-type(2) oscd-list-item[type="button"]'
+      '.function-lnodes oscd-list-item[type="button"]'
     ) as HTMLElement;
     lNodeListItem.click();
     await element.updateComplete;
@@ -115,7 +174,7 @@ describe('FunctionContentPanel', () => {
     await element.updateComplete;
 
     const lNodeListItems = element.shadowRoot?.querySelectorAll(
-      'oscd-list:nth-of-type(2) oscd-list-item'
+      '.function-lnodes oscd-list-item'
     );
     expect(lNodeListItems?.length).to.equal(1);
 
@@ -143,7 +202,7 @@ describe('FunctionContentPanel', () => {
     await element.updateComplete;
 
     const lNodeListItem = element.shadowRoot?.querySelector(
-      'oscd-list:nth-of-type(2) oscd-list-item'
+      '.function-lnodes oscd-list-item'
     ) as HTMLElement;
     lNodeListItem.click();
     await element.updateComplete;
@@ -171,7 +230,7 @@ describe('FunctionContentPanel', () => {
     await element.updateComplete;
 
     const lNodeListItem = element.shadowRoot?.querySelector(
-      'oscd-list:nth-of-type(2) oscd-list-item'
+      '.function-lnodes oscd-list-item'
     ) as HTMLElement;
     lNodeListItem.click();
     await element.updateComplete;
@@ -194,7 +253,7 @@ describe('FunctionContentPanel', () => {
     await element.updateComplete;
 
     const lNodeListItem = element.shadowRoot?.querySelector(
-      'oscd-list:nth-of-type(2) oscd-list-item'
+      '.function-lnodes oscd-list-item'
     ) as HTMLElement;
     lNodeListItem.click();
     await element.updateComplete;
@@ -221,7 +280,7 @@ describe('FunctionContentPanel', () => {
     await element.updateComplete;
 
     const subfunctionLNode = element.shadowRoot?.querySelector(
-      'oscd-list:nth-of-type(1) oscd-list-item[type="button"]'
+      '.subfunction-content > oscd-list > oscd-list-item[type="button"]'
     ) as HTMLElement;
     subfunctionLNode.click();
     await element.updateComplete;
@@ -278,7 +337,7 @@ describe('FunctionContentPanel', () => {
     await element.updateComplete;
 
     const subfunctionLNode = element.shadowRoot?.querySelector(
-      'oscd-list:nth-of-type(1) oscd-list-item[type="button"]'
+      '.subfunction-content > oscd-list > oscd-list-item[type="button"]'
     ) as HTMLElement;
     subfunctionLNode.click();
     await element.updateComplete;
@@ -290,7 +349,7 @@ describe('FunctionContentPanel', () => {
     element.addEventListener('cancel-create-function-link', cancelSpy);
 
     const functionLNode = element.shadowRoot?.querySelector(
-      'oscd-list:nth-of-type(2) oscd-list-item[type="button"]'
+      '.function-lnodes oscd-list-item[type="button"]'
     ) as HTMLElement;
     functionLNode.click();
     await element.updateComplete;
