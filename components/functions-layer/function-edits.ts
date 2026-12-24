@@ -155,6 +155,9 @@ function buildSourceRefRenameEdits(
   paths: Map<string, string>,
   removedNodes: ReadonlySet<Element>
 ): EditV2[] {
+  if ([...paths.entries()].every(([oldPath, newPath]) => oldPath === newPath))
+    return [];
+
   const orderedPaths = [...paths.entries()].sort(
     ([a], [b]) => b.length - a.length
   );
